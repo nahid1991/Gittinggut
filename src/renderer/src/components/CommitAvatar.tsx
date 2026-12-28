@@ -4,13 +4,12 @@ import { createPortal } from 'react-dom'
 import { UserRound } from 'lucide-react'
 import { AVATAR_SIZE, ROW_HEIGHT, laneCenterX } from '../lib/graphGeometry'
 import { laneColor } from '../lib/graphTheme'
+import { useGravatarAvatar } from '../lib/useGravatarAvatar'
 
 interface CommitAvatarProps {
   lane: number
   name: string
   email: string
-  /** Gravatar URL from the commit's author email. Empty/missing uses the fallback. */
-  avatarUrl?: string
   /** Merge commits keep the small lane-coloured dot from the reference. */
   isMerge?: boolean
 }
@@ -26,13 +25,12 @@ export function CommitAvatar({
   lane,
   name,
   email,
-  avatarUrl,
   isMerge = false
 }: CommitAvatarProps): React.JSX.Element {
-  const [failed, setFailed] = useState(false)
+  const { url, failed, onError } = useGravatarAvatar(email)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const label = email ? `${name} <${email}>` : name
-  const fallback = failed || !avatarUrl
+  const fallback = failed || !url
   const style = {
     left: laneCenterX(lane) - AVATAR_SIZE / 2,
     top: ROW_HEIGHT / 2 - AVATAR_SIZE / 2,
@@ -79,7 +77,7 @@ export function CommitAvatar({
         ) : fallback ? (
           <UserRound size={15} strokeWidth={2.2} aria-hidden="true" />
         ) : (
-          <img src={avatarUrl} alt="" draggable={false} onError={() => setFailed(true)} />
+          <img src={url} alt="" draggable={false} onError={onError} />
         )}
       </span>
 

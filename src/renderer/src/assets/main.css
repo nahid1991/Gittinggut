@@ -1153,12 +1153,20 @@ button.commit-refs__more[aria-expanded='true'] {
   place-items: center;
   width: 28px;
   height: 28px;
+  overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--avatar-color) 45%, transparent);
   border-radius: 50%;
   background: color-mix(in srgb, var(--avatar-color) 18%, transparent);
   color: color-mix(in srgb, var(--avatar-color) 60%, white);
   font-size: 10px;
   font-weight: 700;
+}
+
+.commit-person__avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .commit-person__who {

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { LoaderCircle, X } from 'lucide-react'
+import { LoaderCircle, UserRound, X } from 'lucide-react'
 import type { GitCommit, GitFileChange } from '../../../shared/git'
 import { parseCoAuthors } from '../lib/coAuthors'
 import { refColor } from '../lib/graphTheme'
 import { formatAbsoluteTime, formatRelativeTime } from '../lib/relativeTime'
+import { useGravatarAvatar } from '../lib/useGravatarAvatar'
 import { FileChangeRow } from './FileChangeRow'
 
 interface CommitDetailsProps {
@@ -17,13 +18,6 @@ type CommitFilesState =
   | { hash: string; status: 'ready'; files: GitFileChange[] }
   | { hash: string; status: 'error'; message: string }
 
-function initialsFor(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return '?'
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase()
-  return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase()
-}
-
 interface CommitPersonProps {
   role: string
   name: string
@@ -33,12 +27,17 @@ interface CommitPersonProps {
 
 function CommitPerson({ role, name, email, time }: CommitPersonProps): React.JSX.Element {
   const avatarStyle = { '--avatar-color': refColor(name) } as CSSProperties
+  const { url, failed, onError } = useGravatarAvatar(email)
   const absolute = time === undefined ? null : formatAbsoluteTime(time)
 
   return (
     <div className="commit-person">
       <span className="commit-person__avatar" style={avatarStyle} aria-hidden="true">
-        {initialsFor(name)}
+        {failed || !url ? (
+          <UserRound size={15} strokeWidth={2.2} aria-hidden="true" />
+        ) : (
+          <img src={url} alt="" draggable={false} onError={onError} />
+        )}
       </span>
       <div className="commit-person__who">
         <span className="commit-person__role">{role}</span>

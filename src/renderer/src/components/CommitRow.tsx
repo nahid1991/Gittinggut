@@ -3,7 +3,6 @@ import type { GitCommit, GitRef } from '../../../shared/git'
 import type { CommitLayout } from '../lib/laneLayout'
 import { formatAbsoluteTime, formatRelativeTime } from '../lib/relativeTime'
 import { ROW_HEIGHT } from '../lib/graphGeometry'
-import { gravatarUrl } from '../lib/gravatar'
 import { CommitAvatar } from './CommitAvatar'
 import { CommitGraphBackdrop } from './CommitGraphBackdrop'
 import { CommitRefs } from './CommitRefs'
@@ -82,7 +81,6 @@ export function CommitRow({
             lane={layout.lane}
             name={commit.authorName}
             email={commit.authorEmail}
-            avatarUrl={gravatarUrl(commit.authorEmail)}
             isMerge={isMerge}
           />
         </div>
