@@ -112,7 +112,8 @@ export function CommitRefs({
         if (count === 0) {
           // Not even the first chip fits in full. Follow GitKraken: clip the
           // primary chip and let the +N badge report everything behind it.
-          const availableForChip = available - CHIP_GAP - badgeWidth
+          const reservedForBadge = chipGroups.length > 1 ? CHIP_GAP + badgeWidth : 0
+          const availableForChip = available - reservedForBadge
           if (availableForChip >= MIN_TRUNCATED_CHIP_WIDTH) {
             count = 1
             truncatedWidth = availableForChip

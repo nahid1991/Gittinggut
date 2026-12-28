@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { LoaderCircle, X } from 'lucide-react'
 import type { GitCommit, GitFileChange } from '../../../shared/git'
+import { parseCoAuthors } from '../lib/coAuthors'
 import { refColor } from '../lib/graphTheme'
 import { formatAbsoluteTime, formatRelativeTime } from '../lib/relativeTime'
 import { FileChangeRow } from './FileChangeRow'
@@ -27,12 +28,12 @@ interface CommitPersonProps {
   role: string
   name: string
   email: string
-  time: number
+  time?: number
 }
 
 function CommitPerson({ role, name, email, time }: CommitPersonProps): React.JSX.Element {
   const avatarStyle = { '--avatar-color': refColor(name) } as CSSProperties
-  const absolute = formatAbsoluteTime(time)
+  const absolute = time === undefined ? null : formatAbsoluteTime(time)
 
   return (
     <div className="commit-person">
@@ -42,15 +43,17 @@ function CommitPerson({ role, name, email, time }: CommitPersonProps): React.JSX
       <div className="commit-person__who">
         <span className="commit-person__role">{role}</span>
         <span className="commit-person__name">{name}</span>
-        <span className="commit-person__email">{email}</span>
+        {email && <span className="commit-person__email">{email}</span>}
       </div>
-      <time
-        className="commit-person__time"
-        dateTime={new Date(time * 1000).toISOString()}
-        title={absolute}
-      >
-        {formatRelativeTime(time)}
-      </time>
+      {time !== undefined && (
+        <time
+          className="commit-person__time"
+          dateTime={new Date(time * 1000).toISOString()}
+          title={absolute ?? undefined}
+        >
+          {formatRelativeTime(time)}
+        </time>
+      )}
     </div>
   )
 }
@@ -62,6 +65,7 @@ export function CommitDetails({
   onClose
 }: CommitDetailsProps): React.JSX.Element {
   const [filesState, setFilesState] = useState<CommitFilesState | null>(null)
+  const coAuthors = parseCoAuthors(commit.body)
 
   useEffect(() => {
     let cancelled = false
@@ -123,6 +127,14 @@ export function CommitDetails({
             email={commit.authorEmail}
             time={commit.authorTime}
           />
+          {coAuthors.map((coAuthor) => (
+            <CommitPerson
+              key={`${coAuthor.name}:${coAuthor.email}`}
+              role="Co-author"
+              name={coAuthor.name}
+              email={coAuthor.email}
+            />
+          ))}
           <CommitPerson
             role="Committer"
             name={commit.committerName}

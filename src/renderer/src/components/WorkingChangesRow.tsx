@@ -3,6 +3,7 @@ import { Minus, PencilLine, Plus, TriangleAlert } from 'lucide-react'
 import type { CommitLayout } from '../lib/laneLayout'
 import type { WorkingTreeSummary } from '../lib/workingTreeSummary'
 import { ROW_HEIGHT } from '../lib/graphGeometry'
+import { CommitGraphBackdrop } from './CommitGraphBackdrop'
 import { LaneGraph } from './LaneGraph'
 
 interface WorkingChangesRowProps {
@@ -42,8 +43,9 @@ export function WorkingChangesRow({
       <div className="commit-cell commit-refs" aria-hidden="true" />
 
       <div className="commit-cell commit-graph">
+        <CommitGraphBackdrop lane={layout.lane} />
         <div className="commit-graph__canvas" style={{ width: graphContentWidth }}>
-          <LaneGraph layout={layout} isMerge={false} isWorkingChanges />
+          <LaneGraph layout={layout} isWorkingChanges />
         </div>
       </div>
 

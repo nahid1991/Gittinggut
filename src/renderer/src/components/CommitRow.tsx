@@ -3,6 +3,9 @@ import type { GitCommit, GitRef } from '../../../shared/git'
 import type { CommitLayout } from '../lib/laneLayout'
 import { formatAbsoluteTime, formatRelativeTime } from '../lib/relativeTime'
 import { ROW_HEIGHT } from '../lib/graphGeometry'
+import { gravatarUrl } from '../lib/gravatar'
+import { CommitAvatar } from './CommitAvatar'
+import { CommitGraphBackdrop } from './CommitGraphBackdrop'
 import { CommitRefs } from './CommitRefs'
 import { LaneGraph } from './LaneGraph'
 import { DetachedHeadChip } from './RefChip'
@@ -61,11 +64,29 @@ export function CommitRow({
         />
       </div>
 
-      <div className="commit-cell commit-graph">
+      <button
+        type="button"
+        className="commit-cell commit-graph"
+        aria-pressed={selected}
+        aria-label={
+          selected
+            ? `Hide commit details for ${commit.subject || 'this commit'}`
+            : `Show commit details for ${commit.subject || 'this commit'}`
+        }
+        onClick={() => onToggleCommit(commit.hash)}
+      >
+        <CommitGraphBackdrop lane={layout.lane} />
         <div className="commit-graph__canvas" style={{ width: graphContentWidth }}>
-          <LaneGraph layout={layout} isMerge={isMerge} />
+          <LaneGraph layout={layout} />
+          <CommitAvatar
+            lane={layout.lane}
+            name={commit.authorName}
+            email={commit.authorEmail}
+            avatarUrl={gravatarUrl(commit.authorEmail)}
+            isMerge={isMerge}
+          />
         </div>
-      </div>
+      </button>
 
       <button
         type="button"
