@@ -93,10 +93,44 @@ export type CheckoutBranchResult =
 export type CommitFilesResult =
   { status: 'ok'; files: GitFileChange[] } | { status: 'error'; message: string }
 
+export type FilePreviewSource =
+  { kind: 'commit'; hash: string } | { kind: 'working'; side: 'staged' | 'unstaged' }
+
+export interface FilePreviewTarget {
+  source: FilePreviewSource
+  path: string
+  oldPath: string | null
+  status: GitFileStatus
+}
+
+export type FilePreviewLineKind = 'context' | 'added' | 'removed' | 'hunk' | 'meta'
+
+export interface FilePreviewLine {
+  kind: FilePreviewLineKind
+  /** Line content without the leading +, -, or space marker. */
+  text: string
+  oldLine: number | null
+  newLine: number | null
+}
+
+export interface FileDiffPreview {
+  lines: FilePreviewLine[]
+  additions: number
+  deletions: number
+}
+
+export type FilePreviewUnavailableReason = 'binary' | 'format-only' | 'too-large' | 'unsupported'
+
+export type FilePreviewResult =
+  | { status: 'ok'; preview: FileDiffPreview }
+  | { status: 'unavailable'; reason: FilePreviewUnavailableReason }
+  | { status: 'error'; message: string }
+
 export const OPEN_REPOSITORY_CHANNEL = 'repo:open'
 export const REFRESH_REPOSITORY_CHANNEL = 'repo:refresh'
 export const CHECKOUT_BRANCH_CHANNEL = 'branch:checkout'
 export const COMMIT_FILES_CHANNEL = 'repo:commit-files'
+export const FILE_PREVIEW_CHANNEL = 'repo:file-preview'
 
 /** API exposed to the renderer by the preload script. */
 export interface RendererApi {
@@ -113,4 +147,9 @@ export interface RendererApi {
    * tree for a root commit). Read-only.
    */
   commitFiles: (root: string, hash: string) => Promise<CommitFilesResult>
+  /**
+   * Text diff for one file from a commit or from one side of the working tree.
+   * Binary, format-only and oversized changes return an explicit unavailable result.
+   */
+  filePreview: (root: string, target: FilePreviewTarget) => Promise<FilePreviewResult>
 }

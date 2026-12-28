@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { GitRef, RepoSnapshot } from '../../../shared/git'
 import { computeGraphLayout } from '../lib/laneLayout'
@@ -123,6 +123,38 @@ export function CommitGraph({
       `${-event.currentTarget.scrollLeft}px`
     )
   }
+
+  // Trackpads deliver horizontal gestures as wheel events with deltaX. The
+  // scrollbar below the rows is the only horizontal scroller, so without this
+  // listener a swipe over the graph is ignored. A native listener is needed
+  // because React's synthetic wheel listener is passive.
+  useEffect(() => {
+    const pane = paneRef.current
+    if (!pane || !graphHasOverflow) return
+
+    const onWheel = (event: WheelEvent): void => {
+      if (event.ctrlKey || event.metaKey || event.defaultPrevented) return
+      if (event.target instanceof Element && event.target.closest('.graph-hscroll')) return
+
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
+      const deltaX = event.deltaX * unit
+      const deltaY = event.deltaY * unit
+      const horizontal = event.shiftKey ? deltaX || deltaY : deltaX
+      const vertical = event.shiftKey ? 0 : deltaY
+
+      if (horizontal === 0 || Math.abs(horizontal) < Math.abs(vertical)) return
+
+      event.preventDefault()
+      const scroller = graphScrollRef.current
+      if (!scroller) return
+      const next = Math.min(graphMaxScroll, Math.max(0, scroller.scrollLeft + horizontal))
+      scroller.scrollLeft = next
+      pane.style.setProperty('--graph-scroll-left', `${-next}px`)
+    }
+
+    pane.addEventListener('wheel', onWheel, { passive: false })
+    return () => pane.removeEventListener('wheel', onWheel)
+  }, [graphHasOverflow, graphMaxScroll])
 
   return (
     <div className="graph-pane" ref={paneRef}>

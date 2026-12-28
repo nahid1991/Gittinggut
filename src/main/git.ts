@@ -1,6 +1,11 @@
-import { basename } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { basename, isAbsolute, join } from 'node:path'
 import { simpleGit, type SimpleGit } from 'simple-git'
 import type {
+  FileDiffPreview,
+  FilePreviewLine,
+  FilePreviewResult,
+  FilePreviewTarget,
   GitCommit,
   GitFileChange,
   GitFileStatus,
@@ -340,6 +345,292 @@ async function readCommitFiles(git: SimpleGit, hash: string): Promise<GitFileCha
       ])
 
   return parseCommitFilesOutput(output)
+}
+
+const MAX_FILE_PREVIEW_BYTES = 512 * 1024
+const MAX_FILE_PREVIEW_LINES = 4000
+
+function firstParentOf(git: SimpleGit, hash: string): Promise<string | null> {
+  return git
+    .raw(['rev-parse', '--verify', '--quiet', `${hash}^1`])
+    .then((parent) => parent.trim() || null)
+    .catch(() => null)
+}
+
+function previewPath(path: string): string {
+  if (
+    !path ||
+    path.includes('\0') ||
+    isAbsolute(path) ||
+    /^[A-Za-z]:[\\/]/.test(path) ||
+    path.split(/[\\/]/).includes('..')
+  ) {
+    throw new RepositoryError('That file path is not valid.')
+  }
+  return path
+}
+
+async function readBlob(git: SimpleGit, spec: string): Promise<Buffer | null> {
+  try {
+    return await git.binaryCatFile(['blob', spec])
+  } catch {
+    return null
+  }
+}
+
+async function readWorkingFile(root: string, path: string): Promise<Buffer | null> {
+  try {
+    return await readFile(join(root, path))
+  } catch {
+    return null
+  }
+}
+
+/** Decode textual bytes for the format-only comparison, never for display. */
+function textForFormatComparison(buffer: Buffer): string {
+  let text: string
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+    text = new TextDecoder('utf-16le').decode(buffer.subarray(2))
+  } else if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    text = new TextDecoder('utf-16be').decode(buffer.subarray(2))
+  } else {
+    text = buffer.toString('utf8').replace(/^\uFEFF/, '')
+  }
+  return text.replace(/\r\n?/g, '\n')
+}
+
+/**
+ * A UTF-8 BOM or CRLF line endings are not a content change worth a diff.
+ * Returns true only when the bytes differ but the decoded text does not.
+ */
+export function isFormatOnlyChange(before: Buffer, after: Buffer): boolean {
+  return !before.equals(after) && textForFormatComparison(before) === textForFormatComparison(after)
+}
+
+/** Git's own heuristic: a NUL byte in the first 8 kB means binary. */
+export function isBinaryBlob(buffer: Buffer | null): boolean {
+  if (!buffer) return false
+  const end = Math.min(buffer.length, 8000)
+  for (let index = 0; index < end; index += 1) {
+    if (buffer[index] === 0) return true
+  }
+  return false
+}
+
+export function parseUnifiedDiff(diff: string): FileDiffPreview {
+  if (!diff) return { lines: [], additions: 0, deletions: 0 }
+
+  const rawLines = diff.replace(/\n$/, '').split('\n')
+  const lines: FilePreviewLine[] = []
+  let additions = 0
+  let deletions = 0
+  let oldLine = 0
+  let newLine = 0
+  let inHunk = false
+
+  for (const raw of rawLines) {
+    const hunk = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
+    if (hunk) {
+      oldLine = Number(hunk[1])
+      newLine = Number(hunk[2])
+      inHunk = true
+      lines.push({ kind: 'hunk', text: raw, oldLine: null, newLine: null })
+      continue
+    }
+
+    if (inHunk && raw.startsWith('+')) {
+      lines.push({ kind: 'added', text: raw.slice(1), oldLine: null, newLine })
+      newLine += 1
+      additions += 1
+    } else if (inHunk && raw.startsWith('-')) {
+      lines.push({ kind: 'removed', text: raw.slice(1), oldLine, newLine: null })
+      oldLine += 1
+      deletions += 1
+    } else if (inHunk && raw.startsWith(' ')) {
+      lines.push({ kind: 'context', text: raw.slice(1), oldLine, newLine })
+      oldLine += 1
+      newLine += 1
+    } else if (inHunk && raw.startsWith('\\')) {
+      lines.push({ kind: 'meta', text: raw, oldLine: null, newLine: null })
+    } else {
+      // File headers, index lines, modes, and similarity metadata.
+      inHunk = false
+      lines.push({ kind: 'meta', text: raw, oldLine: null, newLine: null })
+    }
+  }
+
+  return { lines, additions, deletions }
+}
+
+export function buildNewFilePreview(text: string): FileDiffPreview {
+  const parts = text.split(/\r?\n/)
+  if (parts.length > 0 && parts[parts.length - 1] === '') parts.pop()
+  if (parts.length === 0) return { lines: [], additions: 0, deletions: 0 }
+
+  const lines: FilePreviewLine[] = [
+    { kind: 'hunk', text: `@@ -0,0 +1,${parts.length} @@`, oldLine: null, newLine: null }
+  ]
+  for (let index = 0; index < parts.length; index += 1) {
+    lines.push({ kind: 'added', text: parts[index], oldLine: null, newLine: index + 1 })
+  }
+  if (!text.endsWith('\n')) {
+    lines.push({
+      kind: 'meta',
+      text: '\\ No newline at end of file',
+      oldLine: null,
+      newLine: null
+    })
+  }
+  return { lines, additions: parts.length, deletions: 0 }
+}
+
+function looksLikeBinaryDiff(diff: string): boolean {
+  return diff
+    .split('\n')
+    .some((line) => /^Binary files .+ and .+ differ$/.test(line) || line === 'GIT binary patch')
+}
+
+async function readPreviewBlobs(
+  root: string,
+  git: SimpleGit,
+  target: FilePreviewTarget,
+  firstParent: string | null
+): Promise<{ before: Buffer | null; after: Buffer | null }> {
+  const oldPath = target.oldPath ?? target.path
+
+  if (target.source.kind === 'commit') {
+    const after = await readBlob(git, `${target.source.hash}:${target.path}`)
+    const before = firstParent ? await readBlob(git, `${firstParent}:${oldPath}`) : null
+    return { before, after }
+  }
+
+  if (target.source.side === 'staged') {
+    const [before, after] = await Promise.all([
+      readBlob(git, `HEAD:${oldPath}`),
+      readBlob(git, `:${target.path}`)
+    ])
+    return { before, after }
+  }
+
+  const before = await readBlob(git, `:${oldPath}`)
+  const after = await readWorkingFile(root, target.path)
+  return { before, after }
+}
+
+async function readPreviewDiff(
+  git: SimpleGit,
+  target: FilePreviewTarget,
+  firstParent: string | null
+): Promise<string> {
+  const paths =
+    target.oldPath && target.oldPath !== target.path ? [target.oldPath, target.path] : [target.path]
+  const diffOptions = ['--no-ext-diff', '--no-textconv', '--no-color', '-M', '--unified=3']
+
+  if (target.source.kind === 'commit') {
+    if (firstParent) {
+      return git.raw([
+        '--literal-pathspecs',
+        'diff-tree',
+        '--no-commit-id',
+        '-r',
+        '-p',
+        ...diffOptions,
+        firstParent,
+        target.source.hash,
+        '--',
+        ...paths
+      ])
+    }
+    return git.raw([
+      '--literal-pathspecs',
+      'diff-tree',
+      '--root',
+      '--no-commit-id',
+      '-r',
+      '-p',
+      ...diffOptions,
+      target.source.hash,
+      '--',
+      ...paths
+    ])
+  }
+
+  if (target.source.side === 'staged') {
+    return git.raw(['--literal-pathspecs', 'diff', '--cached', ...diffOptions, '--', ...paths])
+  }
+
+  return git.raw(['--literal-pathspecs', 'diff', ...diffOptions, '--', ...paths])
+}
+
+/** Read a read-only text diff for one file in a commit or the working tree. */
+export async function loadFilePreview(
+  folder: string,
+  target: FilePreviewTarget
+): Promise<FilePreviewResult> {
+  const root = await resolveRepoRoot(folder)
+  if (!root) {
+    throw new RepositoryError(
+      "That folder isn't inside a Git working tree. Choose a folder that belongs to a Git repository."
+    )
+  }
+
+  const path = previewPath(target.path)
+  const oldPath = target.oldPath === null ? null : previewPath(target.oldPath)
+  const normalized = { ...target, path, oldPath }
+
+  if (normalized.source.kind === 'commit' && !/^[0-9a-f]{4,64}$/i.test(normalized.source.hash)) {
+    throw new RepositoryError('That commit id is not valid.')
+  }
+  if (normalized.status === 'conflicted') {
+    return { status: 'unavailable', reason: 'unsupported' }
+  }
+
+  const git = gitFor(root)
+  const isUntracked =
+    normalized.source.kind === 'working' &&
+    normalized.source.side === 'unstaged' &&
+    normalized.status === 'untracked'
+
+  if (isUntracked) {
+    const after = await readWorkingFile(root, path)
+    if (!after) return { status: 'unavailable', reason: 'unsupported' }
+    if (isBinaryBlob(after)) return { status: 'unavailable', reason: 'binary' }
+    if (after.length > MAX_FILE_PREVIEW_BYTES) return { status: 'unavailable', reason: 'too-large' }
+    const preview = buildNewFilePreview(after.toString('utf8'))
+    if (preview.lines.length > MAX_FILE_PREVIEW_LINES) {
+      return { status: 'unavailable', reason: 'too-large' }
+    }
+    return { status: 'ok', preview }
+  }
+
+  const firstParent =
+    normalized.source.kind === 'commit' ? await firstParentOf(git, normalized.source.hash) : null
+  const { before, after } = await readPreviewBlobs(root, git, normalized, firstParent)
+
+  if (!before && !after) return { status: 'unavailable', reason: 'unsupported' }
+  if (before && after && isFormatOnlyChange(before, after)) {
+    return { status: 'unavailable', reason: 'format-only' }
+  }
+  if (isBinaryBlob(before) || isBinaryBlob(after))
+    return { status: 'unavailable', reason: 'binary' }
+  if (
+    (before?.length ?? 0) > MAX_FILE_PREVIEW_BYTES ||
+    (after?.length ?? 0) > MAX_FILE_PREVIEW_BYTES
+  ) {
+    return { status: 'unavailable', reason: 'too-large' }
+  }
+
+  const diff = await readPreviewDiff(git, normalized, firstParent)
+  if (looksLikeBinaryDiff(diff)) return { status: 'unavailable', reason: 'binary' }
+  if (/^[+-]Subproject commit [0-9a-f]{7,}$/m.test(diff)) {
+    return { status: 'unavailable', reason: 'unsupported' }
+  }
+
+  const preview = parseUnifiedDiff(diff)
+  if (preview.lines.length > MAX_FILE_PREVIEW_LINES || diff.length > MAX_FILE_PREVIEW_BYTES * 4) {
+    return { status: 'unavailable', reason: 'too-large' }
+  }
+  return { status: 'ok', preview }
 }
 
 /** Read the files changed by one commit (read-only). */

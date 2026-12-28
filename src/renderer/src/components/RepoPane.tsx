@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { CircleAlert, FolderGit2, FolderOpen, GitBranch, LoaderCircle, X } from 'lucide-react'
-import type { GitRef, RepoSnapshot } from '../../../shared/git'
+import type { FilePreviewTarget, GitRef, RepoSnapshot } from '../../../shared/git'
 import { hasWorkingTreeChanges } from '../lib/workingTreeSummary'
 import { CommitDetails } from './CommitDetails'
 import { CommitGraph } from './CommitGraph'
+import { FilePreview } from './FilePreview'
 import { WorkingTree } from './WorkingTree'
 
 type RightPanelState = { kind: 'working' } | { kind: 'commit'; hash: string }
@@ -46,6 +48,46 @@ export function RepoPane({
       : null
   const workingChangesOpen = rightPanel?.kind === 'working'
   const hasWorkingChanges = hasWorkingTreeChanges(repo.workingTree)
+  const [previewState, setPreviewState] = useState<{
+    contextKey: string
+    target: FilePreviewTarget
+  } | null>(null)
+  const contextKey =
+    rightPanel && (rightPanel.kind === 'working' || selectedCommit)
+      ? `${repo.root}\u0000${rightPanel.kind === 'working' ? 'working' : rightPanel.hash}`
+      : null
+
+  let previewTarget: FilePreviewTarget | null = null
+  if (previewState && previewState.contextKey === contextKey) {
+    const target = previewState.target
+    if (target.source.kind === 'working') {
+      const changes =
+        target.source.side === 'staged' ? repo.workingTree.staged : repo.workingTree.unstaged
+      const change = changes.find((candidate) => candidate.path === target.path)
+      if (change) {
+        previewTarget = { ...target, oldPath: change.oldPath, status: change.status }
+      }
+    } else {
+      previewTarget = target
+    }
+  }
+
+  const openPreview = (target: FilePreviewTarget): void => {
+    if (contextKey) setPreviewState({ contextKey, target })
+  }
+  const clearPreview = (): void => setPreviewState(null)
+  const handleToggleCommit = (hash: string): void => {
+    clearPreview()
+    onToggleCommit(hash)
+  }
+  const handleToggleWorkingChanges = (): void => {
+    clearPreview()
+    onToggleWorkingChanges()
+  }
+  const handleCloseRightPanel = (): void => {
+    clearPreview()
+    onCloseRightPanel()
+  }
 
   return (
     <div className="app">
@@ -98,46 +140,65 @@ export function RepoPane({
       )}
 
       <div className="repo-body">
-        {repo.commits.length === 0 ? (
-          <div className="empty-repo">
-            <div className="empty-repo__icon">
-              <FolderGit2 size={32} strokeWidth={1.5} aria-hidden="true" />
-            </div>
-            <h2>No commits yet</h2>
-            <p>This repository has no commits, so there is no history to show.</p>
-            {repo.head.branch && (
-              <p className="empty-repo__branch">
-                <GitBranch size={12} aria-hidden="true" />
-                {repo.head.branch}
-              </p>
-            )}
-            {hasWorkingChanges && (
-              <button
-                type="button"
-                className="ghost-button empty-repo__changes"
-                aria-pressed={workingChangesOpen}
-                onClick={onToggleWorkingChanges}
-              >
-                {workingChangesOpen ? 'Hide working changes' : 'View working changes'}
-              </button>
+        <div className="repo-main">
+          <div className="repo-main__content" inert={previewTarget ? true : undefined}>
+            {repo.commits.length === 0 ? (
+              <div className="empty-repo">
+                <div className="empty-repo__icon">
+                  <FolderGit2 size={32} strokeWidth={1.5} aria-hidden="true" />
+                </div>
+                <h2>No commits yet</h2>
+                <p>This repository has no commits, so there is no history to show.</p>
+                {repo.head.branch && (
+                  <p className="empty-repo__branch">
+                    <GitBranch size={12} aria-hidden="true" />
+                    {repo.head.branch}
+                  </p>
+                )}
+                {hasWorkingChanges && (
+                  <button
+                    type="button"
+                    className="ghost-button empty-repo__changes"
+                    aria-pressed={workingChangesOpen}
+                    onClick={handleToggleWorkingChanges}
+                  >
+                    {workingChangesOpen ? 'Hide working changes' : 'View working changes'}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <CommitGraph
+                key={repo.root}
+                repo={repo}
+                checkingOutBranch={checkingOutBranch}
+                branchActionsDisabled={busy || refreshing || checkingOutBranch !== null}
+                onCheckoutBranch={onCheckoutBranch}
+                selectedCommitHash={selectedCommit?.hash ?? null}
+                onToggleCommit={handleToggleCommit}
+                workingChangesSelected={workingChangesOpen}
+                onToggleWorkingChanges={handleToggleWorkingChanges}
+              />
             )}
           </div>
-        ) : (
-          <CommitGraph
-            key={repo.root}
-            repo={repo}
-            checkingOutBranch={checkingOutBranch}
-            branchActionsDisabled={busy || refreshing || checkingOutBranch !== null}
-            onCheckoutBranch={onCheckoutBranch}
-            selectedCommitHash={selectedCommit?.hash ?? null}
-            onToggleCommit={onToggleCommit}
-            workingChangesSelected={workingChangesOpen}
-            onToggleWorkingChanges={onToggleWorkingChanges}
-          />
-        )}
+
+          {previewTarget && (
+            <FilePreview
+              repoRoot={repo.root}
+              target={previewTarget}
+              revision={repo}
+              onBack={clearPreview}
+            />
+          )}
+        </div>
 
         {selectedCommit && (
-          <CommitDetails commit={selectedCommit} repoRoot={repo.root} onClose={onCloseRightPanel} />
+          <CommitDetails
+            key={selectedCommit.hash}
+            commit={selectedCommit}
+            repoRoot={repo.root}
+            onClose={handleCloseRightPanel}
+            onPreviewFile={openPreview}
+          />
         )}
 
         <WorkingTree
@@ -146,7 +207,8 @@ export function RepoPane({
           busy={busy || checkingOutBranch !== null}
           refreshing={refreshing}
           onRefresh={onRefresh}
-          onClose={onCloseRightPanel}
+          onClose={handleCloseRightPanel}
+          onPreviewFile={openPreview}
           hidden={!workingChangesOpen}
         />
       </div>

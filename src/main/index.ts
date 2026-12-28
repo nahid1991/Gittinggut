@@ -5,19 +5,57 @@ import icon from '../../resources/icon.png?asset'
 import {
   checkoutBranch as checkoutBranchInRepository,
   loadCommitFiles,
+  loadFilePreview,
   loadRepository,
   RepositoryError
 } from './git'
 import {
   CHECKOUT_BRANCH_CHANNEL,
   COMMIT_FILES_CHANNEL,
+  FILE_PREVIEW_CHANNEL,
   OPEN_REPOSITORY_CHANNEL,
   REFRESH_REPOSITORY_CHANNEL,
   type CheckoutBranchResult,
   type CommitFilesResult,
+  type FilePreviewResult,
+  type FilePreviewTarget,
+  type GitFileStatus,
   type OpenRepositoryResult,
   type RefreshRepositoryResult
 } from '../shared/git'
+
+const FILE_STATUSES: readonly GitFileStatus[] = [
+  'added',
+  'modified',
+  'deleted',
+  'renamed',
+  'copied',
+  'typechange',
+  'untracked',
+  'conflicted'
+]
+
+function isFilePreviewTarget(value: unknown): value is FilePreviewTarget {
+  if (typeof value !== 'object' || value === null) return false
+  const target = value as Record<string, unknown>
+  if (typeof target.path !== 'string' || target.path.length === 0) return false
+  if (target.oldPath !== null && typeof target.oldPath !== 'string') return false
+  if (
+    typeof target.status !== 'string' ||
+    !FILE_STATUSES.includes(target.status as GitFileStatus)
+  ) {
+    return false
+  }
+  if (typeof target.source !== 'object' || target.source === null) return false
+  const source = target.source as Record<string, unknown>
+  if (source.kind === 'commit') {
+    return typeof source.hash === 'string' && source.hash.length > 0
+  }
+  if (source.kind === 'working') {
+    return source.side === 'staged' || source.side === 'unstaged'
+  }
+  return false
+}
 
 function repositoryErrorResult(
   error: unknown,
@@ -116,6 +154,23 @@ async function commitFiles(
   }
 }
 
+/** Read only the text diff for one changed file, with binary/format checks in main. */
+async function filePreview(
+  _event: Electron.IpcMainInvokeEvent,
+  root: unknown,
+  target: unknown
+): Promise<FilePreviewResult> {
+  if (typeof root !== 'string' || root.length === 0 || !isFilePreviewTarget(target)) {
+    return { status: 'error', message: 'Could not preview this file.' }
+  }
+
+  try {
+    return await loadFilePreview(root, target)
+  } catch (error) {
+    return repositoryErrorResult(error, 'Could not preview this file.')
+  }
+}
+
 function createWindow(): void {
   // Create the browser window.
   const mainWindow = new BrowserWindow({
@@ -169,6 +224,7 @@ app.whenReady().then(() => {
   ipcMain.handle(REFRESH_REPOSITORY_CHANNEL, refreshRepository)
   ipcMain.handle(CHECKOUT_BRANCH_CHANNEL, checkoutBranch)
   ipcMain.handle(COMMIT_FILES_CHANNEL, commitFiles)
+  ipcMain.handle(FILE_PREVIEW_CHANNEL, filePreview)
 
   createWindow()
 

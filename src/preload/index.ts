@@ -3,10 +3,13 @@ import { electronAPI } from '@electron-toolkit/preload'
 import {
   CHECKOUT_BRANCH_CHANNEL,
   COMMIT_FILES_CHANNEL,
+  FILE_PREVIEW_CHANNEL,
   OPEN_REPOSITORY_CHANNEL,
   REFRESH_REPOSITORY_CHANNEL,
   type CheckoutBranchResult,
   type CommitFilesResult,
+  type FilePreviewResult,
+  type FilePreviewTarget,
   type OpenRepositoryResult,
   type RefreshRepositoryResult,
   type RendererApi
@@ -20,7 +23,9 @@ const api: RendererApi = {
   checkoutBranch: (root: string, fullName: string): Promise<CheckoutBranchResult> =>
     ipcRenderer.invoke(CHECKOUT_BRANCH_CHANNEL, root, fullName),
   commitFiles: (root: string, hash: string): Promise<CommitFilesResult> =>
-    ipcRenderer.invoke(COMMIT_FILES_CHANNEL, root, hash)
+    ipcRenderer.invoke(COMMIT_FILES_CHANNEL, root, hash),
+  filePreview: (root: string, target: FilePreviewTarget): Promise<FilePreviewResult> =>
+    ipcRenderer.invoke(FILE_PREVIEW_CHANNEL, root, target)
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

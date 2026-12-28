@@ -12,7 +12,7 @@ import {
   TriangleAlert,
   X
 } from 'lucide-react'
-import type { GitFileChange, RepoSnapshot } from '../../../shared/git'
+import type { FilePreviewTarget, GitFileChange, RepoSnapshot } from '../../../shared/git'
 import { STATUS_LABELS, changeDescription, statusIcon } from '../lib/fileChangeView'
 import { refColor } from '../lib/graphTheme'
 import { buildFileTree, type FileTreeDirectory, type FileTreeNode } from '../lib/fileTree'
@@ -30,6 +30,7 @@ interface WorkingTreeProps {
   refreshing: boolean
   onRefresh: () => void
   onClose: () => void
+  onPreviewFile: (target: FilePreviewTarget) => void
   /** True while the right panel is showing commit details instead. */
   hidden: boolean
 }
@@ -41,6 +42,7 @@ export function WorkingTree({
   refreshing,
   onRefresh,
   onClose,
+  onPreviewFile,
   hidden
 }: WorkingTreeProps): React.JSX.Element {
   // Guard for a stale dev main process from a build that predates this pane.
@@ -166,12 +168,28 @@ export function WorkingTree({
           changes={unstaged}
           view={view}
           emptyText="No unstaged changes"
+          onSelect={(change) =>
+            onPreviewFile({
+              source: { kind: 'working', side: 'unstaged' },
+              path: change.path,
+              oldPath: change.oldPath,
+              status: change.status
+            })
+          }
         />
         <FileSection
           title="Staged Files"
           changes={staged}
           view={view}
           emptyText="No staged changes"
+          onSelect={(change) =>
+            onPreviewFile({
+              source: { kind: 'working', side: 'staged' },
+              path: change.path,
+              oldPath: change.oldPath,
+              status: change.status
+            })
+          }
         />
       </div>
     </aside>
@@ -183,9 +201,16 @@ interface FileSectionProps {
   changes: GitFileChange[]
   view: ViewMode
   emptyText: string
+  onSelect: (change: GitFileChange) => void
 }
 
-function FileSection({ title, changes, view, emptyText }: FileSectionProps): React.JSX.Element {
+function FileSection({
+  title,
+  changes,
+  view,
+  emptyText,
+  onSelect
+}: FileSectionProps): React.JSX.Element {
   const [expanded, setExpanded] = useState(true)
   const headingId = useId()
   const bodyId = useId()
@@ -215,11 +240,11 @@ function FileSection({ title, changes, view, emptyText }: FileSectionProps): Rea
           {changes.length === 0 ? (
             <p className="file-section__empty">{emptyText}</p>
           ) : view === 'tree' ? (
-            <FileTree changes={changes} label={title} />
+            <FileTree changes={changes} label={title} onSelect={onSelect} />
           ) : (
             <ul className="file-list" aria-label={title}>
               {changes.map((change) => (
-                <FileChangeRow key={change.path} change={change} />
+                <FileChangeRow key={change.path} change={change} onSelect={onSelect} />
               ))}
             </ul>
           )}
@@ -231,10 +256,12 @@ function FileSection({ title, changes, view, emptyText }: FileSectionProps): Rea
 
 function FileTree({
   changes,
-  label
+  label,
+  onSelect
 }: {
   changes: GitFileChange[]
   label: string
+  onSelect: (change: GitFileChange) => void
 }): React.JSX.Element {
   const tree = useMemo(() => buildFileTree(changes), [changes])
   const [collapsedDirectories, setCollapsedDirectories] = useState<ReadonlySet<string>>(
@@ -257,6 +284,7 @@ function FileTree({
         depth={0}
         collapsedDirectories={collapsedDirectories}
         onToggleDirectory={toggleDirectory}
+        onSelect={onSelect}
       />
     </ul>
   )
@@ -267,13 +295,15 @@ interface FileTreeNodesProps {
   depth: number
   collapsedDirectories: ReadonlySet<string>
   onToggleDirectory: (path: string) => void
+  onSelect: (change: GitFileChange) => void
 }
 
 function FileTreeNodes({
   nodes,
   depth,
   collapsedDirectories,
-  onToggleDirectory
+  onToggleDirectory,
+  onSelect
 }: FileTreeNodesProps): React.JSX.Element {
   return (
     <>
@@ -286,6 +316,7 @@ function FileTreeNodes({
               depth={depth}
               collapsedDirectories={collapsedDirectories}
               onToggleDirectory={onToggleDirectory}
+              onSelect={onSelect}
             />
           )
         }
@@ -293,10 +324,18 @@ function FileTreeNodes({
         return (
           <li
             key={`file:${node.path}`}
-            className="file-change file-change--tree"
+            className="file-change file-change--tree file-change--selectable"
+            role="button"
+            tabIndex={0}
             data-status={node.change.status}
             title={changeDescription(node.change)}
             style={{ paddingLeft: `${12 + depth * 14}px` }}
+            onClick={() => onSelect(node.change)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return
+              event.preventDefault()
+              onSelect(node.change)
+            }}
           >
             <span className="file-change__status">{statusIcon(node.change.status)}</span>
             <span className="file-change__path">
@@ -315,13 +354,15 @@ interface DirectoryNodeProps {
   depth: number
   collapsedDirectories: ReadonlySet<string>
   onToggleDirectory: (path: string) => void
+  onSelect: (change: GitFileChange) => void
 }
 
 function DirectoryNode({
   directory,
   depth,
   collapsedDirectories,
-  onToggleDirectory
+  onToggleDirectory,
+  onSelect
 }: DirectoryNodeProps): React.JSX.Element {
   const expanded = !collapsedDirectories.has(directory.path)
 
@@ -360,6 +401,7 @@ function DirectoryNode({
             depth={depth + 1}
             collapsedDirectories={collapsedDirectories}
             onToggleDirectory={onToggleDirectory}
+            onSelect={onSelect}
           />
         </ul>
       )}
