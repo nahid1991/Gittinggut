@@ -1,0 +1,170 @@
+import { useEffect, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { LoaderCircle, X } from 'lucide-react'
+import type { GitCommit, GitFileChange } from '../../../shared/git'
+import { refColor } from '../lib/graphTheme'
+import { formatAbsoluteTime, formatRelativeTime } from '../lib/relativeTime'
+import { FileChangeRow } from './FileChangeRow'
+
+interface CommitDetailsProps {
+  commit: GitCommit
+  repoRoot: string
+  onClose: () => void
+}
+
+type CommitFilesState =
+  | { hash: string; status: 'ready'; files: GitFileChange[] }
+  | { hash: string; status: 'error'; message: string }
+
+function initialsFor(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return '?'
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase()
+  return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase()
+}
+
+interface CommitPersonProps {
+  role: string
+  name: string
+  email: string
+  time: number
+}
+
+function CommitPerson({ role, name, email, time }: CommitPersonProps): React.JSX.Element {
+  const avatarStyle = { '--avatar-color': refColor(name) } as CSSProperties
+  const absolute = formatAbsoluteTime(time)
+
+  return (
+    <div className="commit-person">
+      <span className="commit-person__avatar" style={avatarStyle} aria-hidden="true">
+        {initialsFor(name)}
+      </span>
+      <div className="commit-person__who">
+        <span className="commit-person__role">{role}</span>
+        <span className="commit-person__name">{name}</span>
+        <span className="commit-person__email">{email}</span>
+      </div>
+      <time
+        className="commit-person__time"
+        dateTime={new Date(time * 1000).toISOString()}
+        title={absolute}
+      >
+        {formatRelativeTime(time)}
+      </time>
+    </div>
+  )
+}
+
+/** Read-only details for a commit chosen from the graph. */
+export function CommitDetails({
+  commit,
+  repoRoot,
+  onClose
+}: CommitDetailsProps): React.JSX.Element {
+  const [filesState, setFilesState] = useState<CommitFilesState | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+
+    window.api
+      .commitFiles(repoRoot, commit.hash)
+      .then((result) => {
+        if (cancelled) return
+        setFilesState(
+          result.status === 'ok'
+            ? { hash: commit.hash, status: 'ready', files: result.files }
+            : { hash: commit.hash, status: 'error', message: result.message }
+        )
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return
+        setFilesState({
+          hash: commit.hash,
+          status: 'error',
+          message: cause instanceof Error ? cause.message : String(cause)
+        })
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [repoRoot, commit.hash])
+
+  const filesForCommit = filesState && filesState.hash === commit.hash ? filesState : null
+
+  return (
+    <aside className="commit-details" aria-label="Commit details">
+      <div className="commit-details__bar">
+        <span className="commit-details__label">Commit</span>
+        <code className="commit-details__hash" title={commit.hash}>
+          {commit.hash.slice(0, 7)}
+        </code>
+        <button
+          type="button"
+          className="icon-button commit-details__close"
+          onClick={onClose}
+          aria-label="Close commit details"
+          title="Close commit details"
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="commit-details__scroll">
+        <section className="commit-details__message" tabIndex={0} aria-label="Commit message">
+          <h2 className="commit-details__subject">{commit.subject || '(no commit message)'}</h2>
+          {commit.body && <pre className="commit-details__body">{commit.body}</pre>}
+        </section>
+
+        <div className="commit-details__people">
+          <CommitPerson
+            role="Author"
+            name={commit.authorName}
+            email={commit.authorEmail}
+            time={commit.authorTime}
+          />
+          <CommitPerson
+            role="Committer"
+            name={commit.committerName}
+            email={commit.committerEmail}
+            time={commit.committerTime}
+          />
+        </div>
+
+        <section className="commit-details__files" aria-label="Files changed">
+          <h3 className="commit-details__files-title">
+            Files changed
+            {filesForCommit?.status === 'ready' && (
+              <span className="commit-details__files-count">({filesForCommit.files.length})</span>
+            )}
+          </h3>
+
+          {!filesForCommit && (
+            <p className="commit-details__files-note">
+              <LoaderCircle size={12} className="spin" aria-hidden="true" />
+              Loading files…
+            </p>
+          )}
+
+          {filesForCommit?.status === 'error' && (
+            <p className="commit-details__files-note commit-details__files-note--error">
+              Could not load files: {filesForCommit.message}
+            </p>
+          )}
+
+          {filesForCommit?.status === 'ready' && filesForCommit.files.length === 0 && (
+            <p className="commit-details__files-note">No file changes in this commit.</p>
+          )}
+
+          {filesForCommit?.status === 'ready' && filesForCommit.files.length > 0 && (
+            <ul className="file-list commit-details__file-list" aria-label="Files changed">
+              {filesForCommit.files.map((change) => (
+                <FileChangeRow key={`${change.status}:${change.path}`} change={change} />
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </aside>
+  )
+}

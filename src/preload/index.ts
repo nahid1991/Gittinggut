@@ -1,8 +1,27 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
+import {
+  CHECKOUT_BRANCH_CHANNEL,
+  COMMIT_FILES_CHANNEL,
+  OPEN_REPOSITORY_CHANNEL,
+  REFRESH_REPOSITORY_CHANNEL,
+  type CheckoutBranchResult,
+  type CommitFilesResult,
+  type OpenRepositoryResult,
+  type RefreshRepositoryResult,
+  type RendererApi
+} from '../shared/git'
 
 // Custom APIs for renderer
-const api = {}
+const api: RendererApi = {
+  openRepository: (): Promise<OpenRepositoryResult> => ipcRenderer.invoke(OPEN_REPOSITORY_CHANNEL),
+  refreshRepository: (root: string): Promise<RefreshRepositoryResult> =>
+    ipcRenderer.invoke(REFRESH_REPOSITORY_CHANNEL, root),
+  checkoutBranch: (root: string, fullName: string): Promise<CheckoutBranchResult> =>
+    ipcRenderer.invoke(CHECKOUT_BRANCH_CHANNEL, root, fullName),
+  commitFiles: (root: string, hash: string): Promise<CommitFilesResult> =>
+    ipcRenderer.invoke(COMMIT_FILES_CHANNEL, root, hash)
+}
 
 // Use `contextBridge` APIs to expose Electron APIs to
 // renderer only if context isolation is enabled, otherwise
