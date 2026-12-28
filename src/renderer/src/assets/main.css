@@ -1,171 +1,568 @@
-@import './base.css';
+:root {
+  color-scheme: dark;
+
+  --bg: #14151a;
+  --bg-elevated: #1a1c22;
+  --bg-hover: rgba(255, 255, 255, 0.035);
+  --header-bg: #191b21;
+  --border: #282b34;
+  --border-strong: #3a3f4c;
+
+  --text: #e3e7ee;
+  --text-dim: #a3a9b7;
+  --text-faint: #747b8c;
+
+  --accent: #f2942f;
+  --accent-strong: #ffa63c;
+  --danger: #e5534b;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
 
 body {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  margin: 0;
   overflow: hidden;
-  background-image: url('./wavy-lines.svg');
-  background-size: cover;
+  background: var(--bg);
+  color: var(--text);
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Oxygen, Ubuntu, Cantarell,
+    'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   user-select: none;
 }
 
-code {
-  font-weight: 600;
-  padding: 3px 5px;
-  border-radius: 2px;
-  background-color: var(--color-background-mute);
-  font-family:
-    ui-monospace,
-    SFMono-Regular,
-    SF Mono,
-    Menlo,
-    Consolas,
-    Liberation Mono,
-    monospace;
-  font-size: 85%;
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
-#root {
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: rgba(242, 148, 47, 0.35);
+}
+
+/* ------------------------------------------------------------------ */
+/* App shell                                                           */
+/* ------------------------------------------------------------------ */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--bg);
+}
+
+.repo-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 42px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.repo-bar__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.repo-bar__icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.repo-bar__name {
+  flex: none;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.repo-bar__path {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repo-bar__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.repo-bar__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 220px;
+  padding: 3px 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ghost-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.ghost-button:hover:not(:disabled) {
+  border-color: #4b5161;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+}
+
+/* ------------------------------------------------------------------ */
+/* Empty state                                                         */
+/* ------------------------------------------------------------------ */
+
+.empty-screen {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-direction: column;
-  margin-bottom: 80px;
+  height: 100vh;
+  padding: 24px;
+  background:
+    radial-gradient(900px 420px at 50% -10%, rgba(242, 148, 47, 0.09), transparent 70%),
+    radial-gradient(900px 500px at 50% 110%, rgba(64, 120, 255, 0.06), transparent 70%), var(--bg);
 }
 
-.logo {
-  margin-bottom: 20px;
-  -webkit-user-drag: none;
-  height: 128px;
-  width: 128px;
-  will-change: filter;
-  transition: filter 300ms;
-}
-
-.logo:hover {
-  filter: drop-shadow(0 0 1.2em #6988e6aa);
-}
-
-.creator {
-  font-size: 14px;
-  line-height: 16px;
-  color: var(--ev-c-text-2);
-  font-weight: 600;
-  margin-bottom: 10px;
-}
-
-.text {
-  font-size: 28px;
-  color: var(--ev-c-text-1);
-  font-weight: 700;
-  line-height: 32px;
-  text-align: center;
-  margin: 0 10px;
-  padding: 16px 0;
-}
-
-.tip {
-  font-size: 16px;
-  line-height: 24px;
-  color: var(--ev-c-text-2);
-  font-weight: 600;
-}
-
-.react {
-  background: -webkit-linear-gradient(315deg, #087ea4 55%, #7c93ee);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  font-weight: 700;
-}
-
-.ts {
-  background: -webkit-linear-gradient(315deg, #3178c6 45%, #f0dc4e);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  font-weight: 700;
-}
-
-.actions {
+.empty-card {
   display: flex;
-  padding-top: 32px;
-  margin: -6px;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-}
-
-.action {
-  flex-shrink: 0;
-  padding: 6px;
-}
-
-.action a {
-  cursor: pointer;
-  text-decoration: none;
-  display: inline-block;
-  border: 1px solid transparent;
-  text-align: center;
-  font-weight: 600;
-  white-space: nowrap;
-  border-radius: 20px;
-  padding: 0 20px;
-  line-height: 38px;
-  font-size: 14px;
-  border-color: var(--ev-button-alt-border);
-  color: var(--ev-button-alt-text);
-  background-color: var(--ev-button-alt-bg);
-}
-
-.action a:hover {
-  border-color: var(--ev-button-alt-hover-border);
-  color: var(--ev-button-alt-hover-text);
-  background-color: var(--ev-button-alt-hover-bg);
-}
-
-.versions {
-  position: absolute;
-  bottom: 30px;
-  margin: 0 auto;
-  padding: 15px 0;
-  font-family: 'Menlo', 'Lucida Console', monospace;
-  display: inline-flex;
-  overflow: hidden;
+  flex-direction: column;
   align-items: center;
+  width: min(480px, 100%);
+  text-align: center;
+}
+
+.empty-card__icon {
+  display: grid;
+  place-items: center;
+  width: 78px;
+  height: 78px;
+  margin-bottom: 22px;
+  border: 1px solid rgba(242, 148, 47, 0.24);
   border-radius: 22px;
-  background-color: #202127;
-  backdrop-filter: blur(24px);
+  background: rgba(242, 148, 47, 0.08);
+  box-shadow: 0 18px 50px -20px rgba(242, 148, 47, 0.35);
+  color: var(--accent);
 }
 
-.versions li {
+.empty-card h1 {
+  margin: 0 0 8px;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.empty-card__lede {
+  max-width: 360px;
+  margin: 0 0 24px;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.empty-card__hint {
+  margin: 16px 0 0;
+  color: var(--text-faint);
+  font-size: 11.5px;
+}
+
+.primary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  background: var(--accent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 8px 22px -8px rgba(242, 148, 47, 0.55);
+  color: #1c1305;
+  font-size: 13px;
+  font-weight: 650;
+  transition:
+    background 0.15s ease,
+    transform 0.1s ease;
+}
+
+.primary-button:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+
+.primary-button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* ------------------------------------------------------------------ */
+/* Error banner                                                        */
+/* ------------------------------------------------------------------ */
+
+.error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid rgba(229, 83, 75, 0.35);
+  border-radius: 7px;
+  background: rgba(229, 83, 75, 0.1);
+  color: #f6c2bd;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.error-banner > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.error-banner--empty {
+  max-width: 400px;
+  margin-top: 20px;
+}
+
+.error-banner--inline {
+  flex: none;
+  margin: 8px 14px 0;
+}
+
+.error-banner__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  margin-left: auto;
+  color: inherit;
+  opacity: 0.7;
+}
+
+.error-banner__close:hover {
+  opacity: 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Graph pane                                                          */
+/* ------------------------------------------------------------------ */
+
+.graph-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.graph-header {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(160px, 26%) var(--graph-col-width) minmax(0, 1fr);
+  align-items: center;
+  height: 30px;
+  border-bottom: 1px solid var(--border);
+  background: var(--header-bg);
+  color: var(--text-faint);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.graph-header__cell {
+  padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph-header__cell:first-child {
+  padding-left: 16px;
+}
+
+.commit-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  outline: none;
+}
+
+.commit-scroll::-webkit-scrollbar {
+  width: 12px;
+}
+
+.commit-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.commit-scroll::-webkit-scrollbar-thumb {
+  border: 3px solid var(--bg);
+  border-radius: 8px;
+  background: #343845;
+}
+
+.commit-scroll::-webkit-scrollbar-thumb:hover {
+  background: #454a5c;
+}
+
+.commit-canvas {
+  position: relative;
+  width: 100%;
+}
+
+.commit-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(160px, 26%) var(--graph-col-width) minmax(0, 1fr);
+  align-items: center;
+  will-change: transform;
+}
+
+.commit-row:hover {
+  background: var(--bg-hover);
+}
+
+.commit-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+}
+
+.commit-refs {
+  gap: 4px;
+  padding: 0 8px 0 16px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.commit-graph {
   display: block;
-  float: left;
-  border-right: 1px solid var(--ev-c-gray-1);
-  padding: 0 20px;
-  font-size: 14px;
-  line-height: 14px;
-  opacity: 0.8;
-  &:last-child {
-    border: none;
+}
+
+.lane-graph {
+  display: block;
+}
+
+.commit-message {
+  gap: 14px;
+  padding: 0 16px 0 10px;
+}
+
+.commit-subject {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.commit-meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.commit-author {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.commit-meta-sep {
+  opacity: 0.7;
+}
+
+.commit-time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ */
+/* Ref chips                                                           */
+/* ------------------------------------------------------------------ */
+
+.ref-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 210px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.ref-chip svg {
+  flex: none;
+}
+
+.ref-chip__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ref-chip--local {
+  border-color: color-mix(in srgb, var(--chip-color) 50%, transparent);
+  background: color-mix(in srgb, var(--chip-color) 24%, transparent);
+  color: color-mix(in srgb, var(--chip-color) 55%, white);
+}
+
+.ref-chip--remote {
+  border-color: color-mix(in srgb, var(--chip-color) 45%, transparent);
+  border-style: dashed;
+  background: color-mix(in srgb, var(--chip-color) 8%, transparent);
+  color: color-mix(in srgb, var(--chip-color) 48%, white);
+}
+
+.ref-chip--tag {
+  border-color: rgba(201, 180, 88, 0.35);
+  background: rgba(201, 180, 88, 0.12);
+  color: #e2d695;
+}
+
+.ref-chip--head {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(242, 148, 47, 0.25);
+}
+
+.ref-chip--detached {
+  border-color: rgba(242, 148, 47, 0.45);
+  background: rgba(242, 148, 47, 0.12);
+  color: var(--accent);
+}
+
+/* ------------------------------------------------------------------ */
+/* Repository without commits                                          */
+/* ------------------------------------------------------------------ */
+
+.empty-repo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+.empty-repo__icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 6px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-faint);
+}
+
+.empty-repo h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.empty-repo p {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.empty-repo__branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Misc                                                                */
+/* ------------------------------------------------------------------ */
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
-@media (max-width: 720px) {
-  .text {
-    font-size: 20px;
-  }
+.spin {
+  animation: spin 0.8s linear infinite;
 }
 
-@media (max-width: 620px) {
-  .versions {
-    display: none;
-  }
-}
-
-@media (max-width: 350px) {
-  .tip,
-  .actions {
-    display: none;
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
   }
 }

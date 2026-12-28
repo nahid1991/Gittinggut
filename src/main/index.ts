@@ -1,15 +1,47 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import { loadRepository, RepositoryError } from './git'
+import { OPEN_REPOSITORY_CHANNEL, type OpenRepositoryResult } from '../shared/git'
+
+async function openRepository(event: Electron.IpcMainInvokeEvent): Promise<OpenRepositoryResult> {
+  const owner = BrowserWindow.fromWebContents(event.sender)
+  const options: Electron.OpenDialogOptions = {
+    title: 'Open Git repository',
+    buttonLabel: 'Open repository',
+    properties: ['openDirectory']
+  }
+
+  const selection = owner
+    ? await dialog.showOpenDialog(owner, options)
+    : await dialog.showOpenDialog(options)
+
+  if (selection.canceled || selection.filePaths.length === 0) {
+    return { status: 'canceled' }
+  }
+
+  try {
+    return { status: 'ok', repo: await loadRepository(selection.filePaths[0]) }
+  } catch (error) {
+    if (error instanceof RepositoryError) {
+      return { status: 'error', message: error.message }
+    }
+    console.error(error)
+    return { status: 'error', message: 'Could not open this repository.' }
+  }
+}
 
 function createWindow(): void {
   // Create the browser window.
   const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+    width: 1280,
+    height: 800,
+    minWidth: 720,
+    minHeight: 480,
     show: false,
     autoHideMenuBar: true,
+    backgroundColor: '#14151a',
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -49,8 +81,7 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
+  ipcMain.handle(OPEN_REPOSITORY_CHANNEL, openRepository)
 
   createWindow()
 
@@ -69,6 +100,3 @@ app.on('window-all-closed', () => {
     app.quit()
   }
 })
-
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and require them here.
