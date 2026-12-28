@@ -1014,7 +1014,9 @@ button.commit-refs__more[aria-expanded='true'] {
 }
 
 .commit-details__scroll {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
   padding: 16px 16px 24px;
   overflow-y: auto;
@@ -1040,6 +1042,7 @@ button.commit-refs__more[aria-expanded='true'] {
 }
 
 .commit-details__message {
+  flex: none;
   height: 150px;
   margin: 0 0 16px;
   padding: 10px 10px 10px 12px;
@@ -1088,12 +1091,17 @@ button.commit-refs__more[aria-expanded='true'] {
 
 .commit-details__people {
   display: flex;
+  flex: none;
   flex-direction: column;
   margin-top: 16px;
   border-top: 1px solid var(--border);
 }
 
 .commit-details__files {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
   margin-top: 16px;
   padding-top: 14px;
   border-top: 1px solid var(--border);
@@ -1101,6 +1109,7 @@ button.commit-refs__more[aria-expanded='true'] {
 
 .commit-details__files-title {
   display: flex;
+  flex: none;
   align-items: baseline;
   gap: 6px;
   margin: 0 0 4px;
@@ -1116,6 +1125,7 @@ button.commit-refs__more[aria-expanded='true'] {
 
 .commit-details__files-note {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   margin: 8px 0 0;
@@ -1129,7 +1139,30 @@ button.commit-refs__more[aria-expanded='true'] {
 }
 
 .commit-details__file-list {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 4px 0 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.commit-details__file-list::-webkit-scrollbar {
+  width: 12px;
+}
+
+.commit-details__file-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.commit-details__file-list::-webkit-scrollbar-thumb {
+  border: 3px solid var(--bg-elevated);
+  border-radius: 8px;
+  background: #343845;
+}
+
+.commit-details__file-list::-webkit-scrollbar-thumb:hover {
+  background: #454a5c;
 }
 
 .commit-details__file-list .file-change {
