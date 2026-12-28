@@ -19,7 +19,13 @@ export interface GitCommit {
   authorEmail: string
   /** Unix timestamp, seconds. */
   authorTime: number
+  committerName: string
+  committerEmail: string
+  /** Unix timestamp, seconds. */
+  committerTime: number
   subject: string
+  /** Message body after the subject line (empty when the commit is one line). */
+  body: string
 }
 
 export interface GitHead {
@@ -28,6 +34,35 @@ export interface GitHead {
   /** Commit HEAD points at; null for an unborn branch (empty repository). */
   commit: string | null
   detached: boolean
+}
+
+/**
+ * How a file differs between two points in Git. `untracked` only exists in the
+ * unstaged list and `conflicted` marks a path with unresolved merge conflicts.
+ */
+export type GitFileStatus =
+  | 'added'
+  | 'modified'
+  | 'deleted'
+  | 'renamed'
+  | 'copied'
+  | 'typechange'
+  | 'untracked'
+  | 'conflicted'
+
+export interface GitFileChange {
+  /** Path relative to the repository root, exactly as Git reports it. */
+  path: string
+  /** Previous path for a rename or copy; null for every other status. */
+  oldPath: string | null
+  status: GitFileStatus
+}
+
+export interface GitWorkingTree {
+  /** Changes in the index, i.e. what the next commit would include. */
+  staged: GitFileChange[]
+  /** Changes in the working tree that have not been staged yet. */
+  unstaged: GitFileChange[]
 }
 
 export interface RepoSnapshot {
@@ -40,6 +75,8 @@ export interface RepoSnapshot {
   commits: GitCommit[]
   /** Local branches, remote branches and tags. */
   refs: GitRef[]
+  /** Staged and unstaged file changes, read from `git status`. */
+  workingTree: GitWorkingTree
 }
 
 export type OpenRepositoryResult =
@@ -47,9 +84,33 @@ export type OpenRepositoryResult =
   | { status: 'canceled' }
   | { status: 'error'; message: string }
 
+export type RefreshRepositoryResult =
+  { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
+
+export type CheckoutBranchResult =
+  { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
+
+export type CommitFilesResult =
+  { status: 'ok'; files: GitFileChange[] } | { status: 'error'; message: string }
+
 export const OPEN_REPOSITORY_CHANNEL = 'repo:open'
+export const REFRESH_REPOSITORY_CHANNEL = 'repo:refresh'
+export const CHECKOUT_BRANCH_CHANNEL = 'branch:checkout'
+export const COMMIT_FILES_CHANNEL = 'repo:commit-files'
 
 /** API exposed to the renderer by the preload script. */
 export interface RendererApi {
   openRepository: () => Promise<OpenRepositoryResult>
+  /** Re-read the repository whose working tree root is `root` (a plain path from `repo.root`). */
+  refreshRepository: (root: string) => Promise<RefreshRepositoryResult>
+  /**
+   * Check out a local or remote branch by its full ref name — for example
+   * `refs/heads/main` or `refs/remotes/origin/feature`. Returns a fresh snapshot.
+   */
+  checkoutBranch: (root: string, fullName: string) => Promise<CheckoutBranchResult>
+  /**
+   * Files changed by one commit, relative to its first parent (or the empty
+   * tree for a root commit). Read-only.
+   */
+  commitFiles: (root: string, hash: string) => Promise<CommitFilesResult>
 }

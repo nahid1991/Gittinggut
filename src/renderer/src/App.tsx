@@ -1,12 +1,30 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CircleAlert, FolderGit2, FolderOpen, LoaderCircle } from 'lucide-react'
-import type { RepoSnapshot } from '../../shared/git'
+import type { GitRef, RepoSnapshot } from '../../shared/git'
 import { RepoPane } from './components/RepoPane'
+import { hasWorkingTreeChanges } from './lib/workingTreeSummary'
+
+type RightPanelState = { kind: 'working' } | { kind: 'commit'; hash: string }
+
+/** Drop a panel selection that no longer exists after a snapshot refresh. */
+function retainValidPanel(
+  current: RightPanelState | null,
+  repo: RepoSnapshot
+): RightPanelState | null {
+  if (!current) return null
+  if (current.kind === 'commit') {
+    return repo.commits.some((commit) => commit.hash === current.hash) ? current : null
+  }
+  return hasWorkingTreeChanges(repo.workingTree) ? current : null
+}
 
 export default function App(): React.JSX.Element {
   const [repo, setRepo] = useState<RepoSnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [checkingOutBranch, setCheckingOutBranch] = useState<string | null>(null)
+  const [rightPanel, setRightPanel] = useState<RightPanelState | null>(null)
 
   const openRepository = useCallback(async (): Promise<void> => {
     if (busy) return
@@ -18,6 +36,7 @@ export default function App(): React.JSX.Element {
 
       if (result.status === 'ok') {
         setRepo(result.repo)
+        setRightPanel(null)
       } else if (result.status === 'error') {
         setError(result.message)
       }
@@ -29,12 +48,80 @@ export default function App(): React.JSX.Element {
     }
   }, [busy])
 
+  const refreshRepository = useCallback(async (): Promise<void> => {
+    if (!repo || refreshing || checkingOutBranch !== null) return
+    const root = repo.root
+    setRefreshing(true)
+    setError(null)
+
+    try {
+      const result = await window.api.refreshRepository(root)
+
+      if (result.status === 'ok') {
+        // Ignore a late reply if a different repository was opened meanwhile.
+        setRepo((current) => (current && current.root === result.repo.root ? result.repo : current))
+        setRightPanel((current) => retainValidPanel(current, result.repo))
+      } else {
+        setError(result.message)
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setRefreshing(false)
+    }
+  }, [repo, refreshing, checkingOutBranch])
+
+  const checkoutBranch = useCallback(
+    async (gitRef: GitRef): Promise<void> => {
+      if (!repo || checkingOutBranch !== null) return
+      const root = repo.root
+      setCheckingOutBranch(gitRef.fullName)
+      setError(null)
+
+      try {
+        const result = await window.api.checkoutBranch(root, gitRef.fullName)
+
+        if (result.status === 'ok') {
+          // Ignore a late reply if a different repository was opened meanwhile.
+          setRepo((current) =>
+            current && current.root === result.repo.root ? result.repo : current
+          )
+          setRightPanel((current) => retainValidPanel(current, result.repo))
+        } else {
+          setError(result.message)
+        }
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause))
+      } finally {
+        setCheckingOutBranch(null)
+      }
+    },
+    [repo, checkingOutBranch]
+  )
+
+  const toggleCommit = useCallback((hash: string): void => {
+    setRightPanel((current) =>
+      current?.kind === 'commit' && current.hash === hash ? null : { kind: 'commit', hash }
+    )
+  }, [])
+
+  const toggleWorkingChanges = useCallback((): void => {
+    setRightPanel((current) => (current?.kind === 'working' ? null : { kind: 'working' }))
+  }, [])
+
+  const closeRightPanel = useCallback((): void => setRightPanel(null), [])
+
   useEffect(() => {
     document.title = repo ? `${repo.name} — GitKraken Clone` : 'GitKraken Clone'
   }, [repo])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && rightPanel !== null) {
+        setRightPanel(null)
+        return
+      }
+
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o') {
         event.preventDefault()
         void openRepository()
@@ -43,15 +130,23 @@ export default function App(): React.JSX.Element {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [openRepository])
+  }, [openRepository, rightPanel])
 
   if (repo) {
     return (
       <RepoPane
         repo={repo}
         busy={busy}
+        refreshing={refreshing}
+        checkingOutBranch={checkingOutBranch}
+        rightPanel={rightPanel}
         error={error}
         onOpenAnother={() => void openRepository()}
+        onRefresh={() => void refreshRepository()}
+        onCheckoutBranch={(gitRef) => void checkoutBranch(gitRef)}
+        onToggleCommit={toggleCommit}
+        onToggleWorkingChanges={toggleWorkingChanges}
+        onCloseRightPanel={closeRightPanel}
         onDismissError={() => setError(null)}
       />
     )

@@ -26,6 +26,8 @@ function mergePath(fromLane: number, toLane: number): string {
 interface LaneGraphProps {
   layout: CommitLayout
   isMerge: boolean
+  /** Draws the uncommitted (`// WIP`) node as a dashed ring. */
+  isWorkingChanges?: boolean
 }
 
 /**
@@ -33,7 +35,11 @@ interface LaneGraphProps {
  * each row draws the portion that crosses it, plus the curves for merge
  * parents, so the pieces line up into a single graph across all rows.
  */
-export function LaneGraph({ layout, isMerge }: LaneGraphProps): React.JSX.Element {
+export function LaneGraph({
+  layout,
+  isMerge,
+  isWorkingChanges = false
+}: LaneGraphProps): React.JSX.Element {
   const { lane, incoming, outgoing, parentLanes } = layout
   const nodeX = laneX(lane)
   const nodeY = ROW_HEIGHT / 2
@@ -97,14 +103,26 @@ export function LaneGraph({ layout, isMerge }: LaneGraphProps): React.JSX.Elemen
         )
       )}
 
-      <circle
-        cx={nodeX}
-        cy={nodeY}
-        r={isMerge ? MERGE_NODE_RADIUS : NODE_RADIUS}
-        fill={isMerge ? '#14151a' : nodeColor}
-        stroke={nodeColor}
-        strokeWidth={isMerge ? NODE_RING_WIDTH : 0}
-      />
+      {isWorkingChanges ? (
+        <circle
+          cx={nodeX}
+          cy={nodeY}
+          r={NODE_RADIUS + 1}
+          fill="#14151a"
+          stroke={nodeColor}
+          strokeWidth={1.6}
+          strokeDasharray="3 2.5"
+        />
+      ) : (
+        <circle
+          cx={nodeX}
+          cy={nodeY}
+          r={isMerge ? MERGE_NODE_RADIUS : NODE_RADIUS}
+          fill={isMerge ? '#14151a' : nodeColor}
+          stroke={nodeColor}
+          strokeWidth={isMerge ? NODE_RING_WIDTH : 0}
+        />
+      )}
     </svg>
   )
 }

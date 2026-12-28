@@ -2,8 +2,33 @@ import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { loadRepository, RepositoryError } from './git'
-import { OPEN_REPOSITORY_CHANNEL, type OpenRepositoryResult } from '../shared/git'
+import {
+  checkoutBranch as checkoutBranchInRepository,
+  loadCommitFiles,
+  loadRepository,
+  RepositoryError
+} from './git'
+import {
+  CHECKOUT_BRANCH_CHANNEL,
+  COMMIT_FILES_CHANNEL,
+  OPEN_REPOSITORY_CHANNEL,
+  REFRESH_REPOSITORY_CHANNEL,
+  type CheckoutBranchResult,
+  type CommitFilesResult,
+  type OpenRepositoryResult,
+  type RefreshRepositoryResult
+} from '../shared/git'
+
+function repositoryErrorResult(
+  error: unknown,
+  fallback: string
+): { status: 'error'; message: string } {
+  if (error instanceof RepositoryError) {
+    return { status: 'error', message: error.message }
+  }
+  console.error(error)
+  return { status: 'error', message: fallback }
+}
 
 async function openRepository(event: Electron.IpcMainInvokeEvent): Promise<OpenRepositoryResult> {
   const owner = BrowserWindow.fromWebContents(event.sender)
@@ -24,11 +49,70 @@ async function openRepository(event: Electron.IpcMainInvokeEvent): Promise<OpenR
   try {
     return { status: 'ok', repo: await loadRepository(selection.filePaths[0]) }
   } catch (error) {
-    if (error instanceof RepositoryError) {
-      return { status: 'error', message: error.message }
-    }
-    console.error(error)
-    return { status: 'error', message: 'Could not open this repository.' }
+    return repositoryErrorResult(error, 'Could not open this repository.')
+  }
+}
+
+/**
+ * Re-read the repository the renderer already has open. Read-only: used by the
+ * working-tree refresh button so external changes show up without reopening.
+ */
+async function refreshRepository(
+  _event: Electron.IpcMainInvokeEvent,
+  root: unknown
+): Promise<RefreshRepositoryResult> {
+  if (typeof root !== 'string' || root.length === 0) {
+    return { status: 'error', message: 'Could not refresh this repository.' }
+  }
+
+  try {
+    return { status: 'ok', repo: await loadRepository(root) }
+  } catch (error) {
+    return repositoryErrorResult(error, 'Could not refresh this repository.')
+  }
+}
+
+/** Check out a branch from a chip double-click, then return the new snapshot. */
+async function checkoutBranch(
+  _event: Electron.IpcMainInvokeEvent,
+  root: unknown,
+  fullName: unknown
+): Promise<CheckoutBranchResult> {
+  if (
+    typeof root !== 'string' ||
+    root.length === 0 ||
+    typeof fullName !== 'string' ||
+    fullName.length === 0
+  ) {
+    return { status: 'error', message: 'Could not switch branches.' }
+  }
+
+  try {
+    return { status: 'ok', repo: await checkoutBranchInRepository(root, fullName) }
+  } catch (error) {
+    return repositoryErrorResult(error, 'Could not switch branches.')
+  }
+}
+
+/** Read the files changed by one commit for the commit-details panel. */
+async function commitFiles(
+  _event: Electron.IpcMainInvokeEvent,
+  root: unknown,
+  hash: unknown
+): Promise<CommitFilesResult> {
+  if (
+    typeof root !== 'string' ||
+    root.length === 0 ||
+    typeof hash !== 'string' ||
+    hash.length === 0
+  ) {
+    return { status: 'error', message: 'Could not read the files for this commit.' }
+  }
+
+  try {
+    return { status: 'ok', files: await loadCommitFiles(root, hash) }
+  } catch (error) {
+    return repositoryErrorResult(error, 'Could not read the files for this commit.')
   }
 }
 
@@ -82,6 +166,9 @@ app.whenReady().then(() => {
   })
 
   ipcMain.handle(OPEN_REPOSITORY_CHANNEL, openRepository)
+  ipcMain.handle(REFRESH_REPOSITORY_CHANNEL, refreshRepository)
+  ipcMain.handle(CHECKOUT_BRANCH_CHANNEL, checkoutBranch)
+  ipcMain.handle(COMMIT_FILES_CHANNEL, commitFiles)
 
   createWindow()
 
