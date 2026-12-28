@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { GitRef } from '../../../shared/git'
+import { groupRefsForChips, type RefChipGroup } from '../lib/refGroups'
 import { RefChip } from './RefChip'
 
 const CHIP_GAP = 4
@@ -31,7 +32,7 @@ interface RefFit {
 
 interface CommitRefsPopoverProps {
   anchor: AnchorRect
-  refs: GitRef[]
+  groups: RefChipGroup[]
   onCheckoutBranch: (gitRef: GitRef) => void
   checkingOutBranch: string | null
   branchActionsDisabled: boolean
@@ -55,18 +56,19 @@ export function CommitRefs({
   checkingOutBranch,
   branchActionsDisabled
 }: CommitRefsProps): React.JSX.Element {
+  const chipGroups = useMemo(() => groupRefsForChips(refs), [refs])
   const containerRef = useRef<HTMLDivElement>(null)
   const measureRef = useRef<HTMLDivElement>(null)
   const closeTimer = useRef<number | null>(null)
   const [fit, setFit] = useState<RefFit>(() => ({
-    visibleCount: refs.length,
+    visibleCount: chipGroups.length,
     truncatedWidth: null
   }))
   const [popoverAnchor, setPopoverAnchor] = useState<AnchorRect | null>(null)
 
-  const visibleCount = Math.min(fit.visibleCount, refs.length)
-  const visibleRefs = refs.slice(0, visibleCount)
-  const hiddenCount = refs.length - visibleCount
+  const visibleCount = Math.min(fit.visibleCount, chipGroups.length)
+  const visibleGroups = chipGroups.slice(0, visibleCount)
+  const hiddenCount = chipGroups.length - visibleCount
   const hasOverflow = hiddenCount > 0
   const popoverOpen = popoverAnchor !== null && hasOverflow
 
@@ -92,7 +94,7 @@ export function CommitRefs({
 
       let next: RefFit
       if (chipWidths.length === 0 || totalWidth <= available) {
-        next = { visibleCount: refs.length, truncatedWidth: null }
+        next = { visibleCount: chipGroups.length, truncatedWidth: null }
       } else {
         let count = 0
         let used = 0
@@ -141,7 +143,7 @@ export function CommitRefs({
       if (frame !== 0) window.cancelAnimationFrame(frame)
       observer.disconnect()
     }
-  }, [refs])
+  }, [chipGroups])
 
   useEffect(() => {
     return () => {
@@ -212,18 +214,19 @@ export function CommitRefs({
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
       >
-        {visibleRefs.map((gitRef, index) => {
+        {visibleGroups.map((group, index) => {
           const truncated = index === 0 && fit.truncatedWidth !== null
           return (
             <span
-              key={gitRef.fullName}
+              key={group.primary.fullName}
               className={`commit-refs__chip${truncated ? ' commit-refs__chip--truncated' : ''}`}
               style={truncated ? { maxWidth: fit.truncatedWidth ?? undefined } : undefined}
             >
               <RefChip
-                gitRef={gitRef}
+                gitRef={group.primary}
+                companions={group.companions}
                 onCheckout={onCheckoutBranch}
-                checkingOut={checkingOutBranch === gitRef.fullName}
+                checkingOut={checkingOutBranch === group.primary.fullName}
                 checkoutDisabled={branchActionsDisabled}
               />
             </span>
@@ -234,8 +237,8 @@ export function CommitRefs({
           <button
             type="button"
             className="commit-refs__more"
-            title={`Show all ${refs.length} refs at this commit`}
-            aria-label={`Show all ${refs.length} refs at this commit`}
+            title={`Show all ${chipGroups.length} refs at this commit`}
+            aria-label={`Show all ${chipGroups.length} refs at this commit`}
             aria-expanded={popoverOpen}
             onClick={openPopover}
             onFocus={openPopover}
@@ -245,10 +248,14 @@ export function CommitRefs({
         )}
 
         <div className="commit-refs__measure" ref={measureRef} aria-hidden="true">
-          {refs.map((gitRef) => (
-            <RefChip key={gitRef.fullName} gitRef={gitRef} />
+          {chipGroups.map((group) => (
+            <RefChip
+              key={group.primary.fullName}
+              gitRef={group.primary}
+              companions={group.companions}
+            />
           ))}
-          <span className="commit-refs__more">+{refs.length}</span>
+          <span className="commit-refs__more">+{chipGroups.length}</span>
         </div>
       </div>
 
@@ -256,7 +263,7 @@ export function CommitRefs({
         createPortal(
           <CommitRefsPopover
             anchor={popoverAnchor}
-            refs={refs}
+            groups={chipGroups}
             onCheckoutBranch={handleCheckout}
             checkingOutBranch={checkingOutBranch}
             branchActionsDisabled={branchActionsDisabled}
@@ -271,7 +278,7 @@ export function CommitRefs({
 
 function CommitRefsPopover({
   anchor,
-  refs,
+  groups,
   onCheckoutBranch,
   checkingOutBranch,
   branchActionsDisabled,
@@ -297,7 +304,7 @@ function CommitRefsPopover({
     popover.style.left = `${left}px`
     popover.style.top = `${top}px`
     popover.style.visibility = 'visible'
-  }, [anchor, refs, checkingOutBranch, branchActionsDisabled])
+  }, [anchor, groups, checkingOutBranch, branchActionsDisabled])
 
   return (
     <div
@@ -309,12 +316,13 @@ function CommitRefsPopover({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
-      {refs.map((gitRef) => (
+      {groups.map((group) => (
         <RefChip
-          key={gitRef.fullName}
-          gitRef={gitRef}
+          key={group.primary.fullName}
+          gitRef={group.primary}
+          companions={group.companions}
           onCheckout={onCheckoutBranch}
-          checkingOut={checkingOutBranch === gitRef.fullName}
+          checkingOut={checkingOutBranch === group.primary.fullName}
           checkoutDisabled={branchActionsDisabled}
         />
       ))}

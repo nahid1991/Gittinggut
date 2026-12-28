@@ -12,6 +12,8 @@ function RefIcon({ kind }: { kind: GitRef['kind'] }): React.JSX.Element {
 
 interface RefChipProps {
   gitRef: GitRef
+  /** Remote-tracking refs folded into this same-name, same-commit branch chip. */
+  companions?: GitRef[]
   /** Enables checkout for a local or remote branch that is not already current. */
   onCheckout?: (gitRef: GitRef) => void
   /** True while this chip's branch is being checked out. */
@@ -22,6 +24,7 @@ interface RefChipProps {
 
 export function RefChip({
   gitRef,
+  companions = [],
   onCheckout,
   checkingOut = false,
   checkoutDisabled = false
@@ -29,14 +32,18 @@ export function RefChip({
   const color = gitRef.kind === 'tag' ? '#c9b458' : refColor(gitRef.name)
   const style = { '--chip-color': color } as CSSProperties
   const displayName = refDisplayName(gitRef)
-  const baseTitle = gitRef.isHead ? `${gitRef.name} (checked out)` : gitRef.name
+  const allRefNames = [gitRef.name, ...companions.map((companion) => companion.name)].join(' + ')
+  const baseTitle = gitRef.isHead ? `${allRefNames} (checked out)` : allRefNames
+  const hasRemoteCompanion =
+    gitRef.kind === 'local' && companions.some((companion) => companion.kind === 'remote')
   const canCheckout = Boolean(onCheckout) && gitRef.kind !== 'tag' && !gitRef.isHead
   const title = canCheckout ? `${baseTitle} — double-click to check out` : baseTitle
-  const className = `ref-chip ref-chip--${gitRef.kind}${gitRef.isHead ? ' ref-chip--head' : ''}${canCheckout ? ' ref-chip--checkout' : ''}`
+  const className = `ref-chip ref-chip--${gitRef.kind}${gitRef.isHead ? ' ref-chip--head' : ''}${canCheckout ? ' ref-chip--checkout' : ''}${hasRemoteCompanion ? ' ref-chip--with-remote' : ''}`
 
   const content = (
     <>
       <RefIcon kind={gitRef.kind} />
+      {hasRemoteCompanion && <Cloud size={11} aria-hidden="true" />}
       <span className="ref-chip__name">{displayName}</span>
       {gitRef.isHead && <Check size={11} strokeWidth={3} aria-hidden="true" />}
       {checkingOut && <LoaderCircle size={11} className="spin" aria-hidden="true" />}
@@ -57,7 +64,7 @@ export function RefChip({
       className={className}
       style={style}
       title={title}
-      aria-label={gitRef.kind === 'remote' ? gitRef.name : undefined}
+      aria-label={companions.length > 0 || gitRef.kind === 'remote' ? allRefNames : undefined}
       disabled={checkoutDisabled}
       aria-busy={checkingOut || undefined}
       onDoubleClick={() => onCheckout?.(gitRef)}
