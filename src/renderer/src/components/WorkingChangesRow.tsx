@@ -1,19 +1,14 @@
 import type { CSSProperties } from 'react'
 import { Minus, PencilLine, Plus, TriangleAlert } from 'lucide-react'
-import type { GitRef } from '../../../shared/git'
 import type { CommitLayout } from '../lib/laneLayout'
 import type { WorkingTreeSummary } from '../lib/workingTreeSummary'
 import { ROW_HEIGHT } from '../lib/graphGeometry'
 import { LaneGraph } from './LaneGraph'
-import { DetachedHeadChip, RefChip } from './RefChip'
 
 interface WorkingChangesRowProps {
   top: number
   layout: CommitLayout
   graphContentWidth: number
-  /** The local branch HEAD points at, when not detached. */
-  headRef: GitRef | null
-  detachedHead: boolean
   summary: WorkingTreeSummary
   selected: boolean
   onToggle: () => void
@@ -21,14 +16,13 @@ interface WorkingChangesRowProps {
 
 /**
  * A synthetic first row in the graph for uncommitted work. It is not a commit:
- * it has no hash or history, just a dashed node and the current branch chip.
+ * it has no hash, history or branch ref of its own. Branch chips stay on the
+ * commit they point at.
  */
 export function WorkingChangesRow({
   top,
   layout,
   graphContentWidth,
-  headRef,
-  detachedHead,
   summary,
   selected,
   onToggle
@@ -45,9 +39,7 @@ export function WorkingChangesRow({
       title="Uncommitted changes — click to show staged and unstaged files"
       onClick={onToggle}
     >
-      <div className="commit-cell commit-refs">
-        {headRef ? <RefChip gitRef={headRef} /> : detachedHead ? <DetachedHeadChip /> : null}
-      </div>
+      <div className="commit-cell commit-refs" aria-hidden="true" />
 
       <div className="commit-cell commit-graph">
         <div className="commit-graph__canvas" style={{ width: graphContentWidth }}>

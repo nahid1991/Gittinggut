@@ -75,7 +75,6 @@ export function CommitGraph({
     ])
   }, [commits, hasWorkingChanges, head.commit])
   const refsByCommit = useMemo(() => groupRefsByCommit(refs), [refs])
-  const headRef = useMemo(() => refs.find((gitRef) => gitRef.isHead) ?? null, [refs])
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const paneRef = useRef<HTMLDivElement>(null)
@@ -145,8 +144,6 @@ export function CommitGraph({
                   top={item.start}
                   layout={layout.rows[0]}
                   graphContentWidth={graphContentWidth}
-                  headRef={headRef}
-                  detachedHead={head.detached}
                   summary={workingTreeSummary}
                   selected={workingChangesSelected}
                   onToggle={onToggleWorkingChanges}

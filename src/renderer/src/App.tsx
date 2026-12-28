@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { CircleAlert, FolderGit2, FolderOpen, LoaderCircle } from 'lucide-react'
 import type { GitRef, RepoSnapshot } from '../../shared/git'
 import { RepoPane } from './components/RepoPane'
 import { hasWorkingTreeChanges } from './lib/workingTreeSummary'
 
 type RightPanelState = { kind: 'working' } | { kind: 'commit'; hash: string }
+
+const LIVE_REFRESH_MS = 1000
 
 /** Drop a panel selection that no longer exists after a snapshot refresh. */
 function retainValidPanel(
@@ -25,6 +27,7 @@ export default function App(): React.JSX.Element {
   const [refreshing, setRefreshing] = useState(false)
   const [checkingOutBranch, setCheckingOutBranch] = useState<string | null>(null)
   const [rightPanel, setRightPanel] = useState<RightPanelState | null>(null)
+  const snapshotVersionRef = useRef(0)
 
   const openRepository = useCallback(async (): Promise<void> => {
     if (busy) return
@@ -35,6 +38,7 @@ export default function App(): React.JSX.Element {
       const result = await window.api.openRepository()
 
       if (result.status === 'ok') {
+        snapshotVersionRef.current += 1
         setRepo(result.repo)
         setRightPanel(null)
       } else if (result.status === 'error') {
@@ -59,6 +63,7 @@ export default function App(): React.JSX.Element {
 
       if (result.status === 'ok') {
         // Ignore a late reply if a different repository was opened meanwhile.
+        snapshotVersionRef.current += 1
         setRepo((current) => (current && current.root === result.repo.root ? result.repo : current))
         setRightPanel((current) => retainValidPanel(current, result.repo))
       } else {
@@ -83,6 +88,7 @@ export default function App(): React.JSX.Element {
 
         if (result.status === 'ok') {
           // Ignore a late reply if a different repository was opened meanwhile.
+          snapshotVersionRef.current += 1
           setRepo((current) =>
             current && current.root === result.repo.root ? result.repo : current
           )
@@ -114,6 +120,57 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     document.title = repo ? `${repo.name} — GitKraken Clone` : 'GitKraken Clone'
   }, [repo])
+
+  const repoRoot = repo?.root ?? null
+
+  // Keep the view live: external Git operations (reset, commit, checkout,
+  // staging, edits) change the snapshot without anyone pressing refresh.
+  useEffect(() => {
+    if (!repoRoot) return
+
+    let cancelled = false
+    let inFlight = false
+
+    const checkForChanges = async (): Promise<void> => {
+      if (cancelled || inFlight) return
+      inFlight = true
+      const versionAtStart = snapshotVersionRef.current
+
+      try {
+        const result = await window.api.refreshRepository(repoRoot)
+        if (cancelled || result.status !== 'ok') return
+        // A manual refresh or a checkout finished while this poll was in flight.
+        if (versionAtStart !== snapshotVersionRef.current) return
+
+        const nextJson = JSON.stringify(result.repo)
+        setRepo((current) => {
+          if (!current || current.root !== repoRoot) return current
+          return JSON.stringify(current) === nextJson ? current : result.repo
+        })
+        setRightPanel((current) => retainValidPanel(current, result.repo))
+      } catch {
+        // Auto-refresh is best-effort; the explicit refresh button reports errors.
+      } finally {
+        inFlight = false
+      }
+    }
+
+    const interval = window.setInterval(() => void checkForChanges(), LIVE_REFRESH_MS)
+    const onFocus = (): void => void checkForChanges()
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'visible') void checkForChanges()
+    }
+
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [repoRoot])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
