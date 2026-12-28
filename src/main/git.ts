@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { basename, isAbsolute, join } from 'node:path'
 import { simpleGit, type SimpleGit } from 'simple-git'
 import type {
@@ -283,6 +284,30 @@ async function readWorkingTree(git: SimpleGit): Promise<GitWorkingTree> {
     '--untracked-files=all'
   ])
   return parseStatusOutput(output)
+}
+
+interface RepositoryRevisionState {
+  head: GitHead
+  refs: GitRef[]
+  workingTree: GitWorkingTree
+}
+
+/**
+ * Fingerprint the cheap-to-read parts of a repository. The full commit graph
+ * is intentionally excluded: it is reachable from HEAD and the refs, so a
+ * change to any commit it contains changes this value first.
+ */
+function repositoryRevision(state: RepositoryRevisionState): string {
+  return createHash('sha256').update(JSON.stringify(state)).digest('hex')
+}
+
+async function readRepositoryRevision(git: SimpleGit): Promise<RepositoryRevisionState> {
+  const [head, refs, workingTree] = await Promise.all([
+    readHead(git),
+    readRefs(git),
+    readWorkingTree(git)
+  ])
+  return { head, refs, workingTree }
 }
 
 /**
@@ -749,11 +774,36 @@ export async function loadRepository(folder: string): Promise<RepoSnapshot> {
     return {
       root,
       name: basename(root),
+      revision: repositoryRevision({ head, refs, workingTree }),
       head,
       commits,
       refs,
       workingTree
     }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new RepositoryError(`Could not read this repository: ${detail}`)
+  }
+}
+
+/**
+ * Read only the information that can change without an explicit refresh.
+ * Deliberately avoids `git log`, so the one-second live refresh does not
+ * repeatedly allocate and transfer the entire commit history.
+ */
+export async function loadRepositoryRevision(folder: string): Promise<string> {
+  const root = await resolveRepoRoot(folder)
+
+  if (!root) {
+    throw new RepositoryError(
+      "That folder isn't inside a Git working tree. Choose a folder that belongs to a Git repository."
+    )
+  }
+
+  const git = gitFor(root)
+
+  try {
+    return repositoryRevision(await readRepositoryRevision(git))
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
     throw new RepositoryError(`Could not read this repository: ${detail}`)

@@ -70,6 +70,11 @@ export interface RepoSnapshot {
   root: string
   /** Basename of the working tree root. */
   name: string
+  /**
+   * Cheap fingerprint of everything except the commit list. Live refresh uses
+   * it to skip reloading the full history when nothing has changed.
+   */
+  revision: string
   head: GitHead
   /** All commits reachable from any ref, newest first (topological order). */
   commits: GitCommit[]
@@ -86,6 +91,9 @@ export type OpenRepositoryResult =
 
 export type RefreshRepositoryResult =
   { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
+
+export type RepositoryRevisionResult =
+  { status: 'ok'; revision: string } | { status: 'error'; message: string }
 
 export type CheckoutBranchResult =
   { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
@@ -128,6 +136,7 @@ export type FilePreviewResult =
 
 export const OPEN_REPOSITORY_CHANNEL = 'repo:open'
 export const REFRESH_REPOSITORY_CHANNEL = 'repo:refresh'
+export const REPOSITORY_REVISION_CHANNEL = 'repo:revision'
 export const CHECKOUT_BRANCH_CHANNEL = 'branch:checkout'
 export const COMMIT_FILES_CHANNEL = 'repo:commit-files'
 export const FILE_PREVIEW_CHANNEL = 'repo:file-preview'
@@ -137,6 +146,11 @@ export interface RendererApi {
   openRepository: () => Promise<OpenRepositoryResult>
   /** Re-read the repository whose working tree root is `root` (a plain path from `repo.root`). */
   refreshRepository: (root: string) => Promise<RefreshRepositoryResult>
+  /**
+   * Read a cheap fingerprint of the current HEAD, refs and working tree. Used
+   * by live refresh so an unchanged repository never sends its full history.
+   */
+  repositoryRevision: (root: string) => Promise<RepositoryRevisionResult>
   /**
    * Check out a local or remote branch by its full ref name — for example
    * `refs/heads/main` or `refs/remotes/origin/feature`. Returns a fresh snapshot.

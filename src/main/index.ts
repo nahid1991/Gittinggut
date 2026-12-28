@@ -7,6 +7,7 @@ import {
   loadCommitFiles,
   loadFilePreview,
   loadRepository,
+  loadRepositoryRevision,
   RepositoryError
 } from './git'
 import {
@@ -15,13 +16,15 @@ import {
   FILE_PREVIEW_CHANNEL,
   OPEN_REPOSITORY_CHANNEL,
   REFRESH_REPOSITORY_CHANNEL,
+  REPOSITORY_REVISION_CHANNEL,
   type CheckoutBranchResult,
   type CommitFilesResult,
   type FilePreviewResult,
   type FilePreviewTarget,
   type GitFileStatus,
   type OpenRepositoryResult,
-  type RefreshRepositoryResult
+  type RefreshRepositoryResult,
+  type RepositoryRevisionResult
 } from '../shared/git'
 
 const FILE_STATUSES: readonly GitFileStatus[] = [
@@ -107,6 +110,25 @@ async function refreshRepository(
     return { status: 'ok', repo: await loadRepository(root) }
   } catch (error) {
     return repositoryErrorResult(error, 'Could not refresh this repository.')
+  }
+}
+
+/**
+ * Cheap change check for live refresh. The renderer compares this fingerprint
+ * with the snapshot it already has; only a mismatch requests the full snapshot.
+ */
+async function repositoryRevision(
+  _event: Electron.IpcMainInvokeEvent,
+  root: unknown
+): Promise<RepositoryRevisionResult> {
+  if (typeof root !== 'string' || root.length === 0) {
+    return { status: 'error', message: 'Could not check this repository for changes.' }
+  }
+
+  try {
+    return { status: 'ok', revision: await loadRepositoryRevision(root) }
+  } catch (error) {
+    return repositoryErrorResult(error, 'Could not check this repository for changes.')
   }
 }
 
@@ -222,6 +244,7 @@ app.whenReady().then(() => {
 
   ipcMain.handle(OPEN_REPOSITORY_CHANNEL, openRepository)
   ipcMain.handle(REFRESH_REPOSITORY_CHANNEL, refreshRepository)
+  ipcMain.handle(REPOSITORY_REVISION_CHANNEL, repositoryRevision)
   ipcMain.handle(CHECKOUT_BRANCH_CHANNEL, checkoutBranch)
   ipcMain.handle(COMMIT_FILES_CHANNEL, commitFiles)
   ipcMain.handle(FILE_PREVIEW_CHANNEL, filePreview)

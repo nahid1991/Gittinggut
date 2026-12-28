@@ -6,12 +6,14 @@ import {
   FILE_PREVIEW_CHANNEL,
   OPEN_REPOSITORY_CHANNEL,
   REFRESH_REPOSITORY_CHANNEL,
+  REPOSITORY_REVISION_CHANNEL,
   type CheckoutBranchResult,
   type CommitFilesResult,
   type FilePreviewResult,
   type FilePreviewTarget,
   type OpenRepositoryResult,
   type RefreshRepositoryResult,
+  type RepositoryRevisionResult,
   type RendererApi
 } from '../shared/git'
 
@@ -20,6 +22,8 @@ const api: RendererApi = {
   openRepository: (): Promise<OpenRepositoryResult> => ipcRenderer.invoke(OPEN_REPOSITORY_CHANNEL),
   refreshRepository: (root: string): Promise<RefreshRepositoryResult> =>
     ipcRenderer.invoke(REFRESH_REPOSITORY_CHANNEL, root),
+  repositoryRevision: (root: string): Promise<RepositoryRevisionResult> =>
+    ipcRenderer.invoke(REPOSITORY_REVISION_CHANNEL, root),
   checkoutBranch: (root: string, fullName: string): Promise<CheckoutBranchResult> =>
     ipcRenderer.invoke(CHECKOUT_BRANCH_CHANNEL, root, fullName),
   commitFiles: (root: string, hash: string): Promise<CommitFilesResult> =>

@@ -64,7 +64,11 @@ export default function App(): React.JSX.Element {
       if (result.status === 'ok') {
         // Ignore a late reply if a different repository was opened meanwhile.
         snapshotVersionRef.current += 1
-        setRepo((current) => (current && current.root === result.repo.root ? result.repo : current))
+        setRepo((current) =>
+          current && current.root === result.repo.root && current.revision !== result.repo.revision
+            ? result.repo
+            : current
+        )
         setRightPanel((current) => retainValidPanel(current, result.repo))
       } else {
         setError(result.message)
@@ -122,31 +126,35 @@ export default function App(): React.JSX.Element {
   }, [repo])
 
   const repoRoot = repo?.root ?? null
+  const repoRevision = repo?.revision ?? null
 
   // Keep the view live: external Git operations (reset, commit, checkout,
   // staging, edits) change the snapshot without anyone pressing refresh.
   useEffect(() => {
-    if (!repoRoot) return
+    if (!repoRoot || repoRevision === null) return
 
     let cancelled = false
     let inFlight = false
 
     const checkForChanges = async (): Promise<void> => {
-      if (cancelled || inFlight) return
+      if (cancelled || inFlight || document.visibilityState === 'hidden') return
       inFlight = true
       const versionAtStart = snapshotVersionRef.current
 
       try {
+        // First ask only for a cheap fingerprint (HEAD, refs and working tree).
+        // In particular this does not run `git log` over the whole history.
+        const probe = await window.api.repositoryRevision(repoRoot)
+        if (cancelled || probe.status !== 'ok' || probe.revision === repoRevision) return
+        if (versionAtStart !== snapshotVersionRef.current) return
+
         const result = await window.api.refreshRepository(repoRoot)
         if (cancelled || result.status !== 'ok') return
         // A manual refresh or a checkout finished while this poll was in flight.
         if (versionAtStart !== snapshotVersionRef.current) return
 
-        const nextJson = JSON.stringify(result.repo)
-        setRepo((current) => {
-          if (!current || current.root !== repoRoot) return current
-          return JSON.stringify(current) === nextJson ? current : result.repo
-        })
+        snapshotVersionRef.current += 1
+        setRepo((current) => (current && current.root === repoRoot ? result.repo : current))
         setRightPanel((current) => retainValidPanel(current, result.repo))
       } catch {
         // Auto-refresh is best-effort; the explicit refresh button reports errors.
@@ -170,7 +178,7 @@ export default function App(): React.JSX.Element {
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [repoRoot])
+  }, [repoRoot, repoRevision])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
