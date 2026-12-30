@@ -1,6 +1,21 @@
-import { basename } from 'node:path'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { basename, isAbsolute, join } from 'node:path'
 import { simpleGit, type SimpleGit } from 'simple-git'
+import {
+  buildNewFilePreview,
+  buildPartialPatch,
+  parseUnifiedDiff,
+  reverseDiffSelections,
+  type DiffLineSelection
+} from './diff.ts'
 import type {
+  CommitMessageInput,
+  DiffStagingAction,
+  FileDiffPreview,
+  FilePreviewResult,
+  FilePreviewTarget,
   GitCommit,
   GitFileChange,
   GitFileStatus,
@@ -8,8 +23,11 @@ import type {
   GitRef,
   GitRefKind,
   GitWorkingTree,
-  RepoSnapshot
+  RepoSnapshot,
+  StagingAction
 } from '../shared/git'
+
+export { buildNewFilePreview, parseUnifiedDiff } from './diff.ts'
 
 /** A problem with the selected folder that is safe to show to the user. */
 export class RepositoryError extends Error {
@@ -280,6 +298,30 @@ async function readWorkingTree(git: SimpleGit): Promise<GitWorkingTree> {
   return parseStatusOutput(output)
 }
 
+interface RepositoryRevisionState {
+  head: GitHead
+  refs: GitRef[]
+  workingTree: GitWorkingTree
+}
+
+/**
+ * Fingerprint the cheap-to-read parts of a repository. The full commit graph
+ * is intentionally excluded: it is reachable from HEAD and the refs, so a
+ * change to any commit it contains changes this value first.
+ */
+function repositoryRevision(state: RepositoryRevisionState): string {
+  return createHash('sha256').update(JSON.stringify(state)).digest('hex')
+}
+
+async function readRepositoryRevision(git: SimpleGit): Promise<RepositoryRevisionState> {
+  const [head, refs, workingTree] = await Promise.all([
+    readHead(git),
+    readRefs(git),
+    readWorkingTree(git)
+  ])
+  return { head, refs, workingTree }
+}
+
 /**
  * Parse `git diff-tree -r --name-status -z -M` into the same file-change shape
  * the working-tree lists use. With -z each record is `status\0path\0`; a
@@ -340,6 +382,234 @@ async function readCommitFiles(git: SimpleGit, hash: string): Promise<GitFileCha
       ])
 
   return parseCommitFilesOutput(output)
+}
+
+const MAX_FILE_PREVIEW_BYTES = 512 * 1024
+const MAX_FILE_PREVIEW_LINES = 4000
+
+function firstParentOf(git: SimpleGit, hash: string): Promise<string | null> {
+  return git
+    .raw(['rev-parse', '--verify', '--quiet', `${hash}^1`])
+    .then((parent) => parent.trim() || null)
+    .catch(() => null)
+}
+
+function validateRepoRelativePath(path: string): string {
+  if (
+    !path ||
+    path.includes('\0') ||
+    isAbsolute(path) ||
+    /^[A-Za-z]:[\\/]/.test(path) ||
+    path.split(/[\\/]/).includes('..')
+  ) {
+    throw new RepositoryError('That file path is not valid.')
+  }
+  return path
+}
+
+async function readBlob(git: SimpleGit, spec: string): Promise<Buffer | null> {
+  try {
+    return await git.binaryCatFile(['blob', spec])
+  } catch {
+    return null
+  }
+}
+
+async function readWorkingFile(root: string, path: string): Promise<Buffer | null> {
+  try {
+    return await readFile(join(root, path))
+  } catch {
+    return null
+  }
+}
+
+/** Decode textual bytes for the format-only comparison, never for display. */
+function textForFormatComparison(buffer: Buffer): string {
+  let text: string
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+    text = new TextDecoder('utf-16le').decode(buffer.subarray(2))
+  } else if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    text = new TextDecoder('utf-16be').decode(buffer.subarray(2))
+  } else {
+    text = buffer.toString('utf8').replace(/^\uFEFF/, '')
+  }
+  return text.replace(/\r\n?/g, '\n')
+}
+
+/**
+ * A UTF-8 BOM or CRLF line endings are not a content change worth a diff.
+ * Returns true only when the bytes differ but the decoded text does not.
+ */
+export function isFormatOnlyChange(before: Buffer, after: Buffer): boolean {
+  return !before.equals(after) && textForFormatComparison(before) === textForFormatComparison(after)
+}
+
+/** Git's own heuristic: a NUL byte in the first 8 kB means binary. */
+export function isBinaryBlob(buffer: Buffer | null): boolean {
+  if (!buffer) return false
+  const end = Math.min(buffer.length, 8000)
+  for (let index = 0; index < end; index += 1) {
+    if (buffer[index] === 0) return true
+  }
+  return false
+}
+
+function looksLikeBinaryDiff(diff: string): boolean {
+  return diff
+    .split('\n')
+    .some((line) => /^Binary files .+ and .+ differ$/.test(line) || line === 'GIT binary patch')
+}
+
+async function readPreviewBlobs(
+  root: string,
+  git: SimpleGit,
+  target: FilePreviewTarget,
+  firstParent: string | null
+): Promise<{ before: Buffer | null; after: Buffer | null }> {
+  const oldPath = target.oldPath ?? target.path
+
+  if (target.source.kind === 'commit') {
+    const after = await readBlob(git, `${target.source.hash}:${target.path}`)
+    const before = firstParent ? await readBlob(git, `${firstParent}:${oldPath}`) : null
+    return { before, after }
+  }
+
+  if (target.source.side === 'staged') {
+    const [before, after] = await Promise.all([
+      readBlob(git, `HEAD:${oldPath}`),
+      readBlob(git, `:${target.path}`)
+    ])
+    return { before, after }
+  }
+
+  const before = await readBlob(git, `:${oldPath}`)
+  const after = await readWorkingFile(root, target.path)
+  return { before, after }
+}
+
+async function readPreviewDiff(
+  git: SimpleGit,
+  target: FilePreviewTarget,
+  firstParent: string | null,
+  reverse = false
+): Promise<string> {
+  const paths =
+    target.oldPath && target.oldPath !== target.path ? [target.oldPath, target.path] : [target.path]
+  const diffOptions = ['--no-ext-diff', '--no-textconv', '--no-color', '-M', '--unified=3']
+
+  if (target.source.kind === 'commit') {
+    if (firstParent) {
+      return git.raw([
+        '--literal-pathspecs',
+        'diff-tree',
+        '--no-commit-id',
+        '-r',
+        '-p',
+        ...diffOptions,
+        firstParent,
+        target.source.hash,
+        '--',
+        ...paths
+      ])
+    }
+    return git.raw([
+      '--literal-pathspecs',
+      'diff-tree',
+      '--root',
+      '--no-commit-id',
+      '-r',
+      '-p',
+      ...diffOptions,
+      target.source.hash,
+      '--',
+      ...paths
+    ])
+  }
+
+  if (target.source.side === 'staged') {
+    return git.raw([
+      '--literal-pathspecs',
+      'diff',
+      '--cached',
+      ...(reverse ? ['-R'] : []),
+      ...diffOptions,
+      '--',
+      ...paths
+    ])
+  }
+
+  return git.raw(['--literal-pathspecs', 'diff', ...diffOptions, '--', ...paths])
+}
+
+/** Read a read-only text diff for one file in a commit or the working tree. */
+export async function loadFilePreview(
+  folder: string,
+  target: FilePreviewTarget
+): Promise<FilePreviewResult> {
+  const root = await resolveRepoRoot(folder)
+  if (!root) {
+    throw new RepositoryError(
+      "That folder isn't inside a Git working tree. Choose a folder that belongs to a Git repository."
+    )
+  }
+
+  const path = validateRepoRelativePath(target.path)
+  const oldPath = target.oldPath === null ? null : validateRepoRelativePath(target.oldPath)
+  const normalized = { ...target, path, oldPath }
+
+  if (normalized.source.kind === 'commit' && !/^[0-9a-f]{4,64}$/i.test(normalized.source.hash)) {
+    throw new RepositoryError('That commit id is not valid.')
+  }
+  if (normalized.status === 'conflicted') {
+    return { status: 'unavailable', reason: 'unsupported' }
+  }
+
+  const git = gitFor(root)
+  const isUntracked =
+    normalized.source.kind === 'working' &&
+    normalized.source.side === 'unstaged' &&
+    normalized.status === 'untracked'
+
+  if (isUntracked) {
+    const after = await readWorkingFile(root, path)
+    if (!after) return { status: 'unavailable', reason: 'unsupported' }
+    if (isBinaryBlob(after)) return { status: 'unavailable', reason: 'binary' }
+    if (after.length > MAX_FILE_PREVIEW_BYTES) return { status: 'unavailable', reason: 'too-large' }
+    const preview = buildNewFilePreview(after.toString('utf8'))
+    if (preview.lines.length > MAX_FILE_PREVIEW_LINES) {
+      return { status: 'unavailable', reason: 'too-large' }
+    }
+    return { status: 'ok', preview }
+  }
+
+  const firstParent =
+    normalized.source.kind === 'commit' ? await firstParentOf(git, normalized.source.hash) : null
+  const { before, after } = await readPreviewBlobs(root, git, normalized, firstParent)
+
+  if (!before && !after) return { status: 'unavailable', reason: 'unsupported' }
+  if (before && after && isFormatOnlyChange(before, after)) {
+    return { status: 'unavailable', reason: 'format-only' }
+  }
+  if (isBinaryBlob(before) || isBinaryBlob(after))
+    return { status: 'unavailable', reason: 'binary' }
+  if (
+    (before?.length ?? 0) > MAX_FILE_PREVIEW_BYTES ||
+    (after?.length ?? 0) > MAX_FILE_PREVIEW_BYTES
+  ) {
+    return { status: 'unavailable', reason: 'too-large' }
+  }
+
+  const diff = await readPreviewDiff(git, normalized, firstParent)
+  if (looksLikeBinaryDiff(diff)) return { status: 'unavailable', reason: 'binary' }
+  if (/^[+-]Subproject commit [0-9a-f]{7,}$/m.test(diff)) {
+    return { status: 'unavailable', reason: 'unsupported' }
+  }
+
+  const preview = parseUnifiedDiff(diff)
+  if (preview.lines.length > MAX_FILE_PREVIEW_LINES || diff.length > MAX_FILE_PREVIEW_BYTES * 4) {
+    return { status: 'unavailable', reason: 'too-large' }
+  }
+  return { status: 'ok', preview }
 }
 
 /** Read the files changed by one commit (read-only). */
@@ -458,6 +728,7 @@ export async function loadRepository(folder: string): Promise<RepoSnapshot> {
     return {
       root,
       name: basename(root),
+      revision: repositoryRevision({ head, refs, workingTree }),
       head,
       commits,
       refs,
@@ -467,4 +738,259 @@ export async function loadRepository(folder: string): Promise<RepoSnapshot> {
     const detail = error instanceof Error ? error.message : String(error)
     throw new RepositoryError(`Could not read this repository: ${detail}`)
   }
+}
+
+/**
+ * Read only the information that can change without an explicit refresh.
+ * Deliberately avoids `git log`, so the one-second live refresh does not
+ * repeatedly allocate and transfer the entire commit history.
+ */
+export async function loadRepositoryRevision(folder: string): Promise<string> {
+  const root = await resolveRepoRoot(folder)
+
+  if (!root) {
+    throw new RepositoryError(
+      "That folder isn't inside a Git working tree. Choose a folder that belongs to a Git repository."
+    )
+  }
+
+  const git = gitFor(root)
+
+  try {
+    return repositoryRevision(await readRepositoryRevision(git))
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new RepositoryError(`Could not read this repository: ${detail}`)
+  }
+}
+
+async function hasGitHead(git: SimpleGit): Promise<boolean> {
+  try {
+    return (await git.raw(['rev-parse', '--verify', '--quiet', 'HEAD'])).trim().length > 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Paths whose index entries belong to one change. A rename has two entries to
+ * update; a copy only owns its destination, so its source is left untouched.
+ */
+function stagingPaths(change: GitFileChange): string[] {
+  const path = validateRepoRelativePath(change.path)
+  if (change.oldPath !== null) validateRepoRelativePath(change.oldPath)
+
+  if (change.status === 'renamed' && change.oldPath !== null && change.oldPath !== path) {
+    return [change.oldPath, path]
+  }
+  return [path]
+}
+
+function isDiffStagingAction(action: StagingAction): action is DiffStagingAction {
+  return (
+    action.kind === 'stage-hunk' ||
+    action.kind === 'unstage-hunk' ||
+    action.kind === 'stage-line' ||
+    action.kind === 'unstage-line'
+  )
+}
+
+function diffSelectionFor(preview: FileDiffPreview, action: DiffStagingAction): DiffLineSelection {
+  const hunk = preview.hunks.find((candidate) => candidate.id === action.hunkId)
+  if (!hunk) throw new RepositoryError('The selected hunk no longer exists in this diff.')
+  if (!('lineId' in action)) return { hunkId: hunk.id }
+
+  const line = hunk.lines.find((candidate) => candidate.id === action.lineId)
+  if (!line || (line.kind !== 'added' && line.kind !== 'removed')) {
+    throw new RepositoryError('The selected line is not a changed line in this hunk.')
+  }
+  return { hunkId: hunk.id, lineIds: [line.id] }
+}
+
+/**
+ * Apply a hunk or line selection to the index. The forward diff is always
+ * verified against the fingerprint the renderer displayed, then reversed for
+ * unstaging so only the chosen lines move back out of the index.
+ */
+async function runDiffStagingCommand(git: SimpleGit, action: DiffStagingAction): Promise<void> {
+  const source = action.target.source
+  if (source.kind !== 'working') {
+    throw new RepositoryError('Only working-tree diffs can be staged or unstaged.')
+  }
+
+  const staging = action.kind === 'stage-hunk' || action.kind === 'stage-line'
+  if (staging !== (source.side === 'unstaged')) {
+    throw new RepositoryError('That staging action does not match this diff side.')
+  }
+  if (action.target.status !== 'modified') {
+    throw new RepositoryError('Line and hunk staging is only available for modified text files.')
+  }
+
+  const path = validateRepoRelativePath(action.target.path)
+  const oldPath =
+    action.target.oldPath === null ? null : validateRepoRelativePath(action.target.oldPath)
+  const target = { ...action.target, path, oldPath }
+
+  const forwardDiff = await readPreviewDiff(git, target, null)
+  const forwardPreview = parseUnifiedDiff(forwardDiff)
+  if (forwardPreview.fingerprint !== action.fingerprint) {
+    throw new RepositoryError('This diff changed. Reload the preview and try again.')
+  }
+
+  const selection = diffSelectionFor(forwardPreview, action)
+  if (
+    (action.kind === 'stage-line' || action.kind === 'unstage-line') &&
+    forwardPreview.hunks
+      .find((candidate) => candidate.id === action.hunkId)
+      ?.lines.some((line) => line.kind === 'no-newline')
+  ) {
+    throw new RepositoryError(
+      'Line staging is unavailable for a file without a trailing newline. Stage the whole hunk instead.'
+    )
+  }
+
+  let patch: string
+  if (staging) {
+    patch = buildPartialPatch(forwardDiff, [selection])
+  } else {
+    const reverseDiff = await readPreviewDiff(git, target, null, true)
+    const reversePreview = parseUnifiedDiff(reverseDiff)
+    const reverseSelection = reverseDiffSelections(forwardPreview, reversePreview, selection)
+    patch = buildPartialPatch(reverseDiff, reverseSelection)
+  }
+
+  const patchDir = await mkdtemp(join(tmpdir(), 'gittinggut-patch-'))
+  try {
+    const patchPath = join(patchDir, 'selection.patch')
+    await writeFile(patchPath, patch, 'utf8')
+    await git.raw(['apply', '--cached', '--recount', '--whitespace=nowarn', patchPath])
+  } finally {
+    await rm(patchDir, { recursive: true, force: true })
+  }
+}
+
+async function runStagingCommand(git: SimpleGit, action: StagingAction): Promise<void> {
+  switch (action.kind) {
+    case 'stage-all':
+      await git.raw(['--literal-pathspecs', 'add', '-A', '--', '.'])
+      return
+    case 'unstage-all':
+      if (await hasGitHead(git)) {
+        await git.raw(['--literal-pathspecs', 'restore', '--staged', '--source=HEAD', '--', '.'])
+      } else {
+        await git.raw(['rm', '--cached', '-r', '-f', '--ignore-unmatch', '--', '.'])
+      }
+      return
+    case 'stage': {
+      const paths = stagingPaths(action.change)
+      await git.raw(['--literal-pathspecs', 'add', '-A', '--', ...paths])
+      return
+    }
+    case 'unstage': {
+      const paths = stagingPaths(action.change)
+      if (await hasGitHead(git)) {
+        await git.raw([
+          '--literal-pathspecs',
+          'restore',
+          '--staged',
+          '--source=HEAD',
+          '--',
+          ...paths
+        ])
+      } else {
+        await git.raw(['rm', '--cached', '-f', '--ignore-unmatch', '--', ...paths])
+      }
+    }
+  }
+}
+
+/**
+ * Stage or unstage one change, or all changes, then return a fresh snapshot.
+ * Working-tree files are never rewritten by an unstage operation.
+ */
+export async function applyStagingAction(
+  folder: string,
+  action: StagingAction
+): Promise<RepoSnapshot> {
+  const root = await resolveRepoRoot(folder)
+  if (!root) {
+    throw new RepositoryError(
+      "That folder isn't inside a Git working tree. Choose a folder that belongs to a Git repository."
+    )
+  }
+
+  const git = gitFor(root)
+  try {
+    if (isDiffStagingAction(action)) {
+      await runDiffStagingCommand(git, action)
+    } else {
+      await runStagingCommand(git, action)
+    }
+  } catch (error) {
+    if (error instanceof RepositoryError) throw error
+    const detail = (error instanceof Error ? error.message : String(error))
+      .split('\n')
+      .map((line) => line.trim().replace(/^error:\s*/i, ''))
+      .filter(Boolean)
+      .join(' ')
+    const fallback = action.kind.startsWith('stage')
+      ? 'Could not stage these changes.'
+      : 'Could not unstage these changes.'
+    throw new RepositoryError(detail || fallback)
+  }
+
+  return loadRepository(root)
+}
+
+/**
+ * Create a commit from the index using the supplied message. Unstaged changes
+ * are intentionally left untouched.
+ */
+export async function commitStagedChanges(
+  folder: string,
+  message: CommitMessageInput
+): Promise<RepoSnapshot> {
+  const root = await resolveRepoRoot(folder)
+  if (!root) {
+    throw new RepositoryError(
+      "That folder isn't inside a Git working tree. Choose a folder that belongs to a Git repository."
+    )
+  }
+
+  const summary = message.summary.trim()
+  const description = message.description.trim()
+  if (!summary) throw new RepositoryError('Enter a commit summary.')
+  if (/[\r\n]/.test(summary)) {
+    throw new RepositoryError('The commit summary must be a single line.')
+  }
+  if (summary.includes('\0') || description.includes('\0')) {
+    throw new RepositoryError('The commit message contains invalid characters.')
+  }
+
+  const git = gitFor(root)
+  let messageDir: string | null = null
+  try {
+    const { staged } = await readWorkingTree(git)
+    if (staged.length === 0) {
+      throw new RepositoryError('There are no staged changes to commit.')
+    }
+
+    messageDir = await mkdtemp(join(tmpdir(), 'gittinggut-commit-'))
+    const messagePath = join(messageDir, 'COMMIT_EDITMSG')
+    const contents = description ? `${summary}\n\n${description}\n` : `${summary}\n`
+    await writeFile(messagePath, contents, 'utf8')
+    await git.raw(['commit', '--file', messagePath, '--cleanup=whitespace'])
+  } catch (error) {
+    if (error instanceof RepositoryError) throw error
+    const detail = (error instanceof Error ? error.message : String(error))
+      .split('\n')
+      .map((line) => line.trim().replace(/^error:\s*/i, ''))
+      .filter(Boolean)
+      .join(' ')
+    throw new RepositoryError(detail || 'Could not create this commit.')
+  } finally {
+    if (messageDir) await rm(messageDir, { recursive: true, force: true })
+  }
+
+  return loadRepository(root)
 }

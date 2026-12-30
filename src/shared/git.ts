@@ -70,6 +70,11 @@ export interface RepoSnapshot {
   root: string
   /** Basename of the working tree root. */
   name: string
+  /**
+   * Cheap fingerprint of everything except the commit list. Live refresh uses
+   * it to skip reloading the full history when nothing has changed.
+   */
+  revision: string
   head: GitHead
   /** All commits reachable from any ref, newest first (topological order). */
   commits: GitCommit[]
@@ -87,22 +92,134 @@ export type OpenRepositoryResult =
 export type RefreshRepositoryResult =
   { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
 
+export type StagingAction =
+  | { kind: 'stage'; change: GitFileChange }
+  | { kind: 'unstage'; change: GitFileChange }
+  | { kind: 'stage-all' }
+  | { kind: 'unstage-all' }
+  | DiffStagingAction
+
+export type DiffStagingAction =
+  | {
+      kind: 'stage-hunk' | 'unstage-hunk'
+      target: FilePreviewTarget
+      hunkId: string
+      fingerprint: string
+    }
+  | {
+      kind: 'stage-line' | 'unstage-line'
+      target: FilePreviewTarget
+      hunkId: string
+      lineId: string
+      fingerprint: string
+    }
+
+export type StagingResult =
+  { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
+
+export interface CommitMessageInput {
+  summary: string
+  description: string
+}
+
+export type CommitChangesResult =
+  { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
+
+export type RepositoryRevisionResult =
+  { status: 'ok'; revision: string } | { status: 'error'; message: string }
+
 export type CheckoutBranchResult =
   { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
 
 export type CommitFilesResult =
   { status: 'ok'; files: GitFileChange[] } | { status: 'error'; message: string }
 
+export type FilePreviewSource =
+  { kind: 'commit'; hash: string } | { kind: 'working'; side: 'staged' | 'unstaged' }
+
+export interface FilePreviewTarget {
+  source: FilePreviewSource
+  path: string
+  oldPath: string | null
+  status: GitFileStatus
+}
+
+export type FilePreviewLineKind = 'context' | 'added' | 'removed' | 'hunk' | 'meta'
+
+export interface FilePreviewLine {
+  kind: FilePreviewLineKind
+  /** Line content without the leading +, -, or space marker. */
+  text: string
+  oldLine: number | null
+  newLine: number | null
+}
+
+export interface FileDiffPreview {
+  lines: FilePreviewLine[]
+  hunks: FileDiffHunk[]
+  headerLines: string[]
+  additions: number
+  deletions: number
+  /** Hash of the raw diff this preview was built from. */
+  fingerprint: string
+}
+
+export type FileDiffLineKind = 'context' | 'added' | 'removed' | 'no-newline'
+
+export interface FileDiffLine {
+  id: string
+  kind: FileDiffLineKind
+  text: string
+  oldLine: number | null
+  newLine: number | null
+}
+
+export interface FileDiffHunk {
+  id: string
+  header: string
+  oldStart: number
+  oldLines: number
+  newStart: number
+  newLines: number
+  lines: FileDiffLine[]
+}
+
+export type FilePreviewUnavailableReason = 'binary' | 'format-only' | 'too-large' | 'unsupported'
+
+export type FilePreviewResult =
+  | { status: 'ok'; preview: FileDiffPreview }
+  | { status: 'unavailable'; reason: FilePreviewUnavailableReason }
+  | { status: 'error'; message: string }
+
 export const OPEN_REPOSITORY_CHANNEL = 'repo:open'
 export const REFRESH_REPOSITORY_CHANNEL = 'repo:refresh'
+export const REPOSITORY_REVISION_CHANNEL = 'repo:revision'
+export const STAGING_CHANNEL = 'repo:staging'
+export const COMMIT_CHANGES_CHANNEL = 'repo:commit-changes'
 export const CHECKOUT_BRANCH_CHANNEL = 'branch:checkout'
 export const COMMIT_FILES_CHANNEL = 'repo:commit-files'
+export const FILE_PREVIEW_CHANNEL = 'repo:file-preview'
 
 /** API exposed to the renderer by the preload script. */
 export interface RendererApi {
   openRepository: () => Promise<OpenRepositoryResult>
   /** Re-read the repository whose working tree root is `root` (a plain path from `repo.root`). */
   refreshRepository: (root: string) => Promise<RefreshRepositoryResult>
+  /**
+   * Read a cheap fingerprint of the current HEAD, refs and working tree. Used
+   * by live refresh so an unchanged repository never sends its full history.
+   */
+  repositoryRevision: (root: string) => Promise<RepositoryRevisionResult>
+  /**
+   * Stage or unstage one file, or every changed file. Returns a fresh snapshot
+   * so the working-tree lists stay authoritative.
+   */
+  stageChanges: (root: string, action: StagingAction) => Promise<StagingResult>
+  /**
+   * Commit everything currently in the index with a summary and optional
+   * description. Returns the repository after the new commit exists.
+   */
+  commitChanges: (root: string, message: CommitMessageInput) => Promise<CommitChangesResult>
   /**
    * Check out a local or remote branch by its full ref name — for example
    * `refs/heads/main` or `refs/remotes/origin/feature`. Returns a fresh snapshot.
@@ -113,4 +230,9 @@ export interface RendererApi {
    * tree for a root commit). Read-only.
    */
   commitFiles: (root: string, hash: string) => Promise<CommitFilesResult>
+  /**
+   * Text diff for one file from a commit or from one side of the working tree.
+   * Binary, format-only and oversized changes return an explicit unavailable result.
+   */
+  filePreview: (root: string, target: FilePreviewTarget) => Promise<FilePreviewResult>
 }

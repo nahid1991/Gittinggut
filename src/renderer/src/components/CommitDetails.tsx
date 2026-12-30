@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { LoaderCircle, UserRound, X } from 'lucide-react'
-import type { GitCommit, GitFileChange } from '../../../shared/git'
+import type { FilePreviewTarget, GitCommit, GitFileChange } from '../../../shared/git'
 import { parseCoAuthors } from '../lib/coAuthors'
 import { refColor } from '../lib/graphTheme'
 import { formatAbsoluteTime, formatRelativeTime } from '../lib/relativeTime'
@@ -12,6 +12,7 @@ interface CommitDetailsProps {
   commit: GitCommit
   repoRoot: string
   onClose: () => void
+  onPreviewFile: (target: FilePreviewTarget) => void
 }
 
 type CommitFilesState =
@@ -61,7 +62,8 @@ function CommitPerson({ role, name, email, time }: CommitPersonProps): React.JSX
 export function CommitDetails({
   commit,
   repoRoot,
-  onClose
+  onClose,
+  onPreviewFile
 }: CommitDetailsProps): React.JSX.Element {
   const [filesState, setFilesState] = useState<CommitFilesState | null>(null)
   const coAuthors = parseCoAuthors(commit.body)
@@ -170,7 +172,18 @@ export function CommitDetails({
           {filesForCommit?.status === 'ready' && filesForCommit.files.length > 0 && (
             <ul className="file-list commit-details__file-list" aria-label="Files changed">
               {filesForCommit.files.map((change) => (
-                <FileChangeRow key={`${change.status}:${change.path}`} change={change} />
+                <FileChangeRow
+                  key={`${change.status}:${change.path}`}
+                  change={change}
+                  onSelect={(selected) =>
+                    onPreviewFile({
+                      source: { kind: 'commit', hash: commit.hash },
+                      path: selected.path,
+                      oldPath: selected.oldPath,
+                      status: selected.status
+                    })
+                  }
+                />
               ))}
             </ul>
           )}

@@ -12,13 +12,20 @@ import {
   TriangleAlert,
   X
 } from 'lucide-react'
-import type { GitFileChange, RepoSnapshot } from '../../../shared/git'
-import { STATUS_LABELS, changeDescription, statusIcon } from '../lib/fileChangeView'
+import type {
+  CommitMessageInput,
+  FilePreviewTarget,
+  GitFileChange,
+  RepoSnapshot,
+  StagingAction
+} from '../../../shared/git'
 import { refColor } from '../lib/graphTheme'
 import { buildFileTree, type FileTreeDirectory, type FileTreeNode } from '../lib/fileTree'
-import { FileChangeRow } from './FileChangeRow'
+import { CommitComposer } from './CommitComposer'
+import { FileChangeRow, type FileChangeRowAction } from './FileChangeRow'
 
 type ViewMode = 'path' | 'tree'
+type FileSide = 'staged' | 'unstaged'
 
 /** Stable empty list used while a stale snapshot has no working-tree data. */
 const NO_CHANGES: GitFileChange[] = []
@@ -28,8 +35,13 @@ interface WorkingTreeProps {
   /** True while a refresh is in flight, and while a repository dialog is open. */
   busy: boolean
   refreshing: boolean
+  stagingAction: StagingAction | null
+  committing: boolean
   onRefresh: () => void
   onClose: () => void
+  onPreviewFile: (target: FilePreviewTarget) => void
+  onStageAction: (action: StagingAction) => void
+  onCommitChanges: (message: CommitMessageInput) => Promise<boolean>
   /** True while the right panel is showing commit details instead. */
   hidden: boolean
 }
@@ -39,8 +51,13 @@ export function WorkingTree({
   repo,
   busy,
   refreshing,
+  stagingAction,
+  committing,
   onRefresh,
   onClose,
+  onPreviewFile,
+  onStageAction,
+  onCommitChanges,
   hidden
 }: WorkingTreeProps): React.JSX.Element {
   // Guard for a stale dev main process from a build that predates this pane.
@@ -48,6 +65,7 @@ export function WorkingTree({
   const staged = workingTree?.staged ?? NO_CHANGES
   const unstaged = workingTree?.unstaged ?? NO_CHANGES
   const [view, setView] = useState<ViewMode>('path')
+  const actionsDisabled = busy || refreshing || stagingAction !== null || committing
 
   const changedFileCount = useMemo(() => {
     const paths = new Set<string>()
@@ -106,6 +124,7 @@ export function WorkingTree({
     <aside
       className={`working-tree${hidden ? ' working-tree--hidden' : ''}`}
       aria-label="Working directory"
+      aria-busy={stagingAction !== null || committing}
     >
       <div className="working-tree__summary">
         <span className="working-tree__summary-text">{summary}</span>
@@ -152,7 +171,7 @@ export function WorkingTree({
           type="button"
           className="icon-button"
           onClick={onRefresh}
-          disabled={refreshing || busy}
+          disabled={actionsDisabled}
           aria-label="Refresh working tree"
           title="Refresh working tree"
         >
@@ -160,18 +179,46 @@ export function WorkingTree({
         </button>
       </div>
 
-      <div className="working-tree__scroll">
+      <div className="working-tree__sections">
         <FileSection
           title="Unstaged Files"
+          side="unstaged"
           changes={unstaged}
           view={view}
           emptyText="No unstaged changes"
+          actionsDisabled={actionsDisabled}
+          onStageAction={onStageAction}
+          onSelect={(change) =>
+            onPreviewFile({
+              source: { kind: 'working', side: 'unstaged' },
+              path: change.path,
+              oldPath: change.oldPath,
+              status: change.status
+            })
+          }
         />
         <FileSection
           title="Staged Files"
+          side="staged"
           changes={staged}
           view={view}
           emptyText="No staged changes"
+          actionsDisabled={actionsDisabled}
+          onStageAction={onStageAction}
+          onSelect={(change) =>
+            onPreviewFile({
+              source: { kind: 'working', side: 'staged' },
+              path: change.path,
+              oldPath: change.oldPath,
+              status: change.status
+            })
+          }
+        />
+        <CommitComposer
+          stagedCount={staged.length}
+          committing={committing}
+          disabled={actionsDisabled}
+          onCommit={onCommitChanges}
         />
       </div>
     </aside>
@@ -180,46 +227,87 @@ export function WorkingTree({
 
 interface FileSectionProps {
   title: string
+  side: FileSide
   changes: GitFileChange[]
   view: ViewMode
   emptyText: string
+  actionsDisabled: boolean
+  onSelect: (change: GitFileChange) => void
+  onStageAction: (action: StagingAction) => void
 }
 
-function FileSection({ title, changes, view, emptyText }: FileSectionProps): React.JSX.Element {
+function FileSection({
+  title,
+  side,
+  changes,
+  view,
+  emptyText,
+  actionsDisabled,
+  onSelect,
+  onStageAction
+}: FileSectionProps): React.JSX.Element {
   const [expanded, setExpanded] = useState(true)
   const headingId = useId()
   const bodyId = useId()
+  const bulkLabel = side === 'staged' ? 'Unstage All Changes' : 'Stage All Changes'
+  const bulkAction: StagingAction =
+    side === 'staged' ? { kind: 'unstage-all' } : { kind: 'stage-all' }
 
   return (
     <section className="file-section" aria-labelledby={headingId}>
-      <h3 className="file-section__heading" id={headingId}>
-        <button
-          type="button"
-          className="file-section__toggle"
-          aria-expanded={expanded}
-          aria-controls={expanded ? bodyId : undefined}
-          onClick={() => setExpanded((value) => !value)}
-        >
-          <ChevronDown
-            size={13}
-            className={`file-section__chevron${expanded ? '' : ' is-collapsed'}`}
-            aria-hidden="true"
-          />
-          <span className="file-section__title">{title}</span>
-          <span className="file-section__count">({changes.length})</span>
-        </button>
-      </h3>
+      <header className="file-section__header">
+        <h3 className="file-section__heading" id={headingId}>
+          <button
+            type="button"
+            className="file-section__toggle"
+            aria-expanded={expanded}
+            aria-controls={expanded ? bodyId : undefined}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            <ChevronDown
+              size={13}
+              className={`file-section__chevron${expanded ? '' : ' is-collapsed'}`}
+              aria-hidden="true"
+            />
+            <span className="file-section__title">{title}</span>
+            <span className="file-section__count">({changes.length})</span>
+          </button>
+        </h3>
+
+        {changes.length > 0 && (
+          <button
+            type="button"
+            className={`file-section__action file-section__action--${side}`}
+            disabled={actionsDisabled}
+            onClick={() => onStageAction(bulkAction)}
+          >
+            {bulkLabel}
+          </button>
+        )}
+      </header>
 
       {expanded && (
-        <div id={bodyId}>
+        <div className="file-section__body" id={bodyId}>
           {changes.length === 0 ? (
             <p className="file-section__empty">{emptyText}</p>
           ) : view === 'tree' ? (
-            <FileTree changes={changes} label={title} />
+            <FileTree
+              changes={changes}
+              label={title}
+              side={side}
+              actionsDisabled={actionsDisabled}
+              onSelect={onSelect}
+              onStageAction={onStageAction}
+            />
           ) : (
             <ul className="file-list" aria-label={title}>
               {changes.map((change) => (
-                <FileChangeRow key={change.path} change={change} />
+                <FileChangeRow
+                  key={change.path}
+                  change={change}
+                  onSelect={onSelect}
+                  action={fileAction(change, side, actionsDisabled, onStageAction)}
+                />
               ))}
             </ul>
           )}
@@ -229,12 +317,38 @@ function FileSection({ title, changes, view, emptyText }: FileSectionProps): Rea
   )
 }
 
+function fileAction(
+  change: GitFileChange,
+  side: FileSide,
+  disabled: boolean,
+  onStageAction: (action: StagingAction) => void
+): FileChangeRowAction {
+  const staged = side === 'staged'
+  return {
+    label: staged ? 'Unstage File' : 'Stage File',
+    tone: staged ? 'unstage' : 'stage',
+    disabled,
+    onClick: () => {
+      if (staged) onStageAction({ kind: 'unstage', change })
+      else onStageAction({ kind: 'stage', change })
+    }
+  }
+}
+
 function FileTree({
   changes,
-  label
+  label,
+  side,
+  actionsDisabled,
+  onSelect,
+  onStageAction
 }: {
   changes: GitFileChange[]
   label: string
+  side: FileSide
+  actionsDisabled: boolean
+  onSelect: (change: GitFileChange) => void
+  onStageAction: (action: StagingAction) => void
 }): React.JSX.Element {
   const tree = useMemo(() => buildFileTree(changes), [changes])
   const [collapsedDirectories, setCollapsedDirectories] = useState<ReadonlySet<string>>(
@@ -257,6 +371,10 @@ function FileTree({
         depth={0}
         collapsedDirectories={collapsedDirectories}
         onToggleDirectory={toggleDirectory}
+        side={side}
+        actionsDisabled={actionsDisabled}
+        onSelect={onSelect}
+        onStageAction={onStageAction}
       />
     </ul>
   )
@@ -267,13 +385,21 @@ interface FileTreeNodesProps {
   depth: number
   collapsedDirectories: ReadonlySet<string>
   onToggleDirectory: (path: string) => void
+  side: FileSide
+  actionsDisabled: boolean
+  onSelect: (change: GitFileChange) => void
+  onStageAction: (action: StagingAction) => void
 }
 
 function FileTreeNodes({
   nodes,
   depth,
   collapsedDirectories,
-  onToggleDirectory
+  onToggleDirectory,
+  side,
+  actionsDisabled,
+  onSelect,
+  onStageAction
 }: FileTreeNodesProps): React.JSX.Element {
   return (
     <>
@@ -286,24 +412,23 @@ function FileTreeNodes({
               depth={depth}
               collapsedDirectories={collapsedDirectories}
               onToggleDirectory={onToggleDirectory}
+              side={side}
+              actionsDisabled={actionsDisabled}
+              onSelect={onSelect}
+              onStageAction={onStageAction}
             />
           )
         }
 
         return (
-          <li
+          <FileChangeRow
             key={`file:${node.path}`}
-            className="file-change file-change--tree"
-            data-status={node.change.status}
-            title={changeDescription(node.change)}
-            style={{ paddingLeft: `${12 + depth * 14}px` }}
-          >
-            <span className="file-change__status">{statusIcon(node.change.status)}</span>
-            <span className="file-change__path">
-              <span className="sr-only">{STATUS_LABELS[node.change.status]}: </span>
-              <span className="file-change__name">{node.name}</span>
-            </span>
-          </li>
+            change={node.change}
+            depth={depth}
+            nameOnly
+            onSelect={onSelect}
+            action={fileAction(node.change, side, actionsDisabled, onStageAction)}
+          />
         )
       })}
     </>
@@ -315,13 +440,21 @@ interface DirectoryNodeProps {
   depth: number
   collapsedDirectories: ReadonlySet<string>
   onToggleDirectory: (path: string) => void
+  side: FileSide
+  actionsDisabled: boolean
+  onSelect: (change: GitFileChange) => void
+  onStageAction: (action: StagingAction) => void
 }
 
 function DirectoryNode({
   directory,
   depth,
   collapsedDirectories,
-  onToggleDirectory
+  onToggleDirectory,
+  side,
+  actionsDisabled,
+  onSelect,
+  onStageAction
 }: DirectoryNodeProps): React.JSX.Element {
   const expanded = !collapsedDirectories.has(directory.path)
 
@@ -360,6 +493,10 @@ function DirectoryNode({
             depth={depth + 1}
             collapsedDirectories={collapsedDirectories}
             onToggleDirectory={onToggleDirectory}
+            side={side}
+            actionsDisabled={actionsDisabled}
+            onSelect={onSelect}
+            onStageAction={onStageAction}
           />
         </ul>
       )}
