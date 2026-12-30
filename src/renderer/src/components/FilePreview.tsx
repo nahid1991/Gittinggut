@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, FileWarning, LoaderCircle, TriangleAlert, X } from 'lucide-react'
+import { ArrowLeft, FileWarning, LoaderCircle, Minus, Plus, TriangleAlert, X } from 'lucide-react'
 import type {
-  FilePreviewLine,
+  FileDiffHunk,
+  FileDiffLine,
   FilePreviewResult,
   FilePreviewTarget,
-  FilePreviewUnavailableReason
+  FilePreviewUnavailableReason,
+  StagingAction
 } from '../../../shared/git'
 import { STATUS_LABELS, changeDescription, statusIcon } from '../lib/fileChangeView'
 
@@ -13,6 +15,8 @@ interface FilePreviewProps {
   target: FilePreviewTarget
   /** A snapshot/commit identity: a new value refetches the same target. */
   revision: unknown
+  actionsDisabled: boolean
+  onStageAction: (action: StagingAction) => void
   onBack: () => void
 }
 
@@ -20,6 +24,14 @@ interface PreviewState {
   key: string
   revision: unknown
   result: FilePreviewResult
+}
+
+interface LineAction {
+  label: string
+  ariaLabel: string
+  tone: 'stage' | 'unstage'
+  disabled: boolean
+  onClick: () => void
 }
 
 const UNAVAILABLE_MESSAGES: Record<FilePreviewUnavailableReason, string> = {
@@ -41,10 +53,16 @@ function sourceLabel(target: FilePreviewTarget): string {
   return target.source.side === 'staged' ? 'Staged' : 'Unstaged'
 }
 
-function DiffLine({ line }: { line: FilePreviewLine }): React.JSX.Element {
-  if (line.kind === 'hunk' || line.kind === 'meta') {
+function DiffLine({
+  line,
+  action
+}: {
+  line: FileDiffLine
+  action?: LineAction
+}): React.JSX.Element {
+  if (line.kind === 'no-newline') {
     return (
-      <li className={`file-preview__line file-preview__line--${line.kind}`}>
+      <li className="file-preview__line file-preview__line--meta">
         <span className="file-preview__meta">{line.text}</span>
       </li>
     )
@@ -54,6 +72,24 @@ function DiffLine({ line }: { line: FilePreviewLine }): React.JSX.Element {
 
   return (
     <li className={`file-preview__line file-preview__line--${line.kind}`}>
+      <span className="file-preview__line-action-slot">
+        {action && (
+          <button
+            type="button"
+            className={`file-preview__line-action file-preview__line-action--${action.tone}`}
+            aria-label={action.ariaLabel}
+            data-tooltip={action.label}
+            disabled={action.disabled}
+            onClick={action.onClick}
+          >
+            {action.tone === 'stage' ? (
+              <Plus size={12} strokeWidth={2.5} aria-hidden="true" />
+            ) : (
+              <Minus size={12} strokeWidth={2.5} aria-hidden="true" />
+            )}
+          </button>
+        )}
+      </span>
       <span className="file-preview__num file-preview__num--old">{line.oldLine ?? ''}</span>
       <span className="file-preview__num file-preview__num--new">{line.newLine ?? ''}</span>
       <span className="file-preview__marker">{marker}</span>
@@ -62,11 +98,19 @@ function DiffLine({ line }: { line: FilePreviewLine }): React.JSX.Element {
   )
 }
 
+function hunkLineCount(hunk: FileDiffHunk): string {
+  const added = hunk.lines.filter((line) => line.kind === 'added').length
+  const removed = hunk.lines.filter((line) => line.kind === 'removed').length
+  return `+${added} −${removed}`
+}
+
 /** Read-only text diff for one file row, shared by commit details and the working tree. */
 export function FilePreview({
   repoRoot,
   target,
   revision,
+  actionsDisabled,
+  onStageAction,
   onBack
 }: FilePreviewProps): React.JSX.Element {
   const requestKey = JSON.stringify({ repoRoot, target })
@@ -113,7 +157,14 @@ export function FilePreview({
 
   const result =
     state && state.key === requestKey && state.revision === revision ? state.result : null
+  const preview = result?.status === 'ok' ? result.preview : null
   const { directory, fileName } = splitPath(target.path)
+
+  const workingSide = target.source.kind === 'working' ? target.source.side : null
+  const canStageDiff = preview !== null && workingSide !== null && target.status === 'modified'
+  const stageDirection = workingSide === 'unstaged'
+  const hunkActionLabel = stageDirection ? 'Stage Hunk' : 'Unstage Hunk'
+  const lineActionLabel = stageDirection ? 'Stage this line' : 'Unstage this line'
 
   return (
     <section
@@ -190,24 +241,86 @@ export function FilePreview({
           </div>
         )}
 
-        {result?.status === 'ok' && result.preview.lines.length === 0 && (
+        {preview && preview.hunks.length === 0 && (
           <div className="file-preview__state" role="status">
             No textual changes in this file.
           </div>
         )}
 
-        {result?.status === 'ok' && result.preview.lines.length > 0 && (
+        {preview && preview.hunks.length > 0 && (
           <div
             className="file-preview__scroll"
             tabIndex={0}
             role="region"
             aria-label="Unified diff"
           >
-            <ol className="file-preview__diff">
-              {result.preview.lines.map((line, index) => (
-                <DiffLine key={`${index}:${line.kind}`} line={line} />
-              ))}
-            </ol>
+            <div className="file-preview__diff">
+              {preview.headerLines.length > 0 && (
+                <div className="file-preview__headers" aria-hidden="true">
+                  {preview.headerLines.map((line, index) => (
+                    <div className="file-preview__header-line" key={`${index}:${line}`}>
+                      {line}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {preview.hunks.map((hunk) => {
+                const noNewline = hunk.lines.some((line) => line.kind === 'no-newline')
+                return (
+                  <section className="file-preview__hunk" key={hunk.id}>
+                    <div className="file-preview__hunk-header">
+                      <span className="file-preview__hunk-label">{hunk.header}</span>
+                      <span className="file-preview__hunk-count">{hunkLineCount(hunk)}</span>
+                      {canStageDiff && (
+                        <button
+                          type="button"
+                          className={`file-preview__hunk-action file-preview__hunk-action--${stageDirection ? 'stage' : 'unstage'}`}
+                          aria-label={`${hunkActionLabel}: hunk at line ${hunk.oldStart} of ${target.path}`}
+                          disabled={actionsDisabled}
+                          onClick={() =>
+                            onStageAction({
+                              kind: stageDirection ? 'stage-hunk' : 'unstage-hunk',
+                              target,
+                              hunkId: hunk.id,
+                              fingerprint: preview.fingerprint
+                            })
+                          }
+                        >
+                          {hunkActionLabel}
+                        </button>
+                      )}
+                    </div>
+
+                    <ol className="file-preview__hunk-lines">
+                      {hunk.lines.map((line) => {
+                        const action: LineAction | undefined =
+                          canStageDiff &&
+                          !noNewline &&
+                          (line.kind === 'added' || line.kind === 'removed')
+                            ? {
+                                label: lineActionLabel,
+                                ariaLabel: `${lineActionLabel}: ${line.kind} line ${line.newLine ?? line.oldLine ?? ''} of ${target.path}`,
+                                tone: stageDirection ? 'stage' : 'unstage',
+                                disabled: actionsDisabled,
+                                onClick: () =>
+                                  onStageAction({
+                                    kind: stageDirection ? 'stage-line' : 'unstage-line',
+                                    target,
+                                    hunkId: hunk.id,
+                                    lineId: line.id,
+                                    fingerprint: preview.fingerprint
+                                  })
+                              }
+                            : undefined
+
+                        return <DiffLine key={line.id} line={line} action={action} />
+                      })}
+                    </ol>
+                  </section>
+                )
+              })}
+            </div>
           </div>
         )}
       </div>

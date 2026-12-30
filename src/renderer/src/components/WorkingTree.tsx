@@ -13,6 +13,7 @@ import {
   X
 } from 'lucide-react'
 import type {
+  CommitMessageInput,
   FilePreviewTarget,
   GitFileChange,
   RepoSnapshot,
@@ -20,6 +21,7 @@ import type {
 } from '../../../shared/git'
 import { refColor } from '../lib/graphTheme'
 import { buildFileTree, type FileTreeDirectory, type FileTreeNode } from '../lib/fileTree'
+import { CommitComposer } from './CommitComposer'
 import { FileChangeRow, type FileChangeRowAction } from './FileChangeRow'
 
 type ViewMode = 'path' | 'tree'
@@ -34,10 +36,12 @@ interface WorkingTreeProps {
   busy: boolean
   refreshing: boolean
   stagingAction: StagingAction | null
+  committing: boolean
   onRefresh: () => void
   onClose: () => void
   onPreviewFile: (target: FilePreviewTarget) => void
   onStageAction: (action: StagingAction) => void
+  onCommitChanges: (message: CommitMessageInput) => Promise<boolean>
   /** True while the right panel is showing commit details instead. */
   hidden: boolean
 }
@@ -48,10 +52,12 @@ export function WorkingTree({
   busy,
   refreshing,
   stagingAction,
+  committing,
   onRefresh,
   onClose,
   onPreviewFile,
   onStageAction,
+  onCommitChanges,
   hidden
 }: WorkingTreeProps): React.JSX.Element {
   // Guard for a stale dev main process from a build that predates this pane.
@@ -59,7 +65,7 @@ export function WorkingTree({
   const staged = workingTree?.staged ?? NO_CHANGES
   const unstaged = workingTree?.unstaged ?? NO_CHANGES
   const [view, setView] = useState<ViewMode>('path')
-  const actionsDisabled = busy || refreshing || stagingAction !== null
+  const actionsDisabled = busy || refreshing || stagingAction !== null || committing
 
   const changedFileCount = useMemo(() => {
     const paths = new Set<string>()
@@ -118,7 +124,7 @@ export function WorkingTree({
     <aside
       className={`working-tree${hidden ? ' working-tree--hidden' : ''}`}
       aria-label="Working directory"
-      aria-busy={stagingAction !== null}
+      aria-busy={stagingAction !== null || committing}
     >
       <div className="working-tree__summary">
         <span className="working-tree__summary-text">{summary}</span>
@@ -173,7 +179,7 @@ export function WorkingTree({
         </button>
       </div>
 
-      <div className="working-tree__scroll">
+      <div className="working-tree__sections">
         <FileSection
           title="Unstaged Files"
           side="unstaged"
@@ -207,6 +213,12 @@ export function WorkingTree({
               status: change.status
             })
           }
+        />
+        <CommitComposer
+          stagedCount={staged.length}
+          committing={committing}
+          disabled={actionsDisabled}
+          onCommit={onCommitChanges}
         />
       </div>
     </aside>
@@ -275,7 +287,7 @@ function FileSection({
       </header>
 
       {expanded && (
-        <div id={bodyId}>
+        <div className="file-section__body" id={bodyId}>
           {changes.length === 0 ? (
             <p className="file-section__empty">{emptyText}</p>
           ) : view === 'tree' ? (

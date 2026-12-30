@@ -97,8 +97,32 @@ export type StagingAction =
   | { kind: 'unstage'; change: GitFileChange }
   | { kind: 'stage-all' }
   | { kind: 'unstage-all' }
+  | DiffStagingAction
+
+export type DiffStagingAction =
+  | {
+      kind: 'stage-hunk' | 'unstage-hunk'
+      target: FilePreviewTarget
+      hunkId: string
+      fingerprint: string
+    }
+  | {
+      kind: 'stage-line' | 'unstage-line'
+      target: FilePreviewTarget
+      hunkId: string
+      lineId: string
+      fingerprint: string
+    }
 
 export type StagingResult =
+  { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
+
+export interface CommitMessageInput {
+  summary: string
+  description: string
+}
+
+export type CommitChangesResult =
   { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
 
 export type RepositoryRevisionResult =
@@ -132,8 +156,32 @@ export interface FilePreviewLine {
 
 export interface FileDiffPreview {
   lines: FilePreviewLine[]
+  hunks: FileDiffHunk[]
+  headerLines: string[]
   additions: number
   deletions: number
+  /** Hash of the raw diff this preview was built from. */
+  fingerprint: string
+}
+
+export type FileDiffLineKind = 'context' | 'added' | 'removed' | 'no-newline'
+
+export interface FileDiffLine {
+  id: string
+  kind: FileDiffLineKind
+  text: string
+  oldLine: number | null
+  newLine: number | null
+}
+
+export interface FileDiffHunk {
+  id: string
+  header: string
+  oldStart: number
+  oldLines: number
+  newStart: number
+  newLines: number
+  lines: FileDiffLine[]
 }
 
 export type FilePreviewUnavailableReason = 'binary' | 'format-only' | 'too-large' | 'unsupported'
@@ -147,6 +195,7 @@ export const OPEN_REPOSITORY_CHANNEL = 'repo:open'
 export const REFRESH_REPOSITORY_CHANNEL = 'repo:refresh'
 export const REPOSITORY_REVISION_CHANNEL = 'repo:revision'
 export const STAGING_CHANNEL = 'repo:staging'
+export const COMMIT_CHANGES_CHANNEL = 'repo:commit-changes'
 export const CHECKOUT_BRANCH_CHANNEL = 'branch:checkout'
 export const COMMIT_FILES_CHANNEL = 'repo:commit-files'
 export const FILE_PREVIEW_CHANNEL = 'repo:file-preview'
@@ -166,6 +215,11 @@ export interface RendererApi {
    * so the working-tree lists stay authoritative.
    */
   stageChanges: (root: string, action: StagingAction) => Promise<StagingResult>
+  /**
+   * Commit everything currently in the index with a summary and optional
+   * description. Returns the repository after the new commit exists.
+   */
+  commitChanges: (root: string, message: CommitMessageInput) => Promise<CommitChangesResult>
   /**
    * Check out a local or remote branch by its full ref name — for example
    * `refs/heads/main` or `refs/remotes/origin/feature`. Returns a fresh snapshot.

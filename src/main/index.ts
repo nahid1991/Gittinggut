@@ -5,6 +5,7 @@ import icon from '../../resources/icon.png?asset'
 import {
   applyStagingAction,
   checkoutBranch as checkoutBranchInRepository,
+  commitStagedChanges,
   loadCommitFiles,
   loadFilePreview,
   loadRepository,
@@ -13,6 +14,7 @@ import {
 } from './git'
 import {
   CHECKOUT_BRANCH_CHANNEL,
+  COMMIT_CHANGES_CHANNEL,
   COMMIT_FILES_CHANNEL,
   FILE_PREVIEW_CHANNEL,
   OPEN_REPOSITORY_CHANNEL,
@@ -20,6 +22,8 @@ import {
   REPOSITORY_REVISION_CHANNEL,
   STAGING_CHANNEL,
   type CheckoutBranchResult,
+  type CommitChangesResult,
+  type CommitMessageInput,
   type CommitFilesResult,
   type FilePreviewResult,
   type FilePreviewTarget,
@@ -83,7 +87,35 @@ function isStagingAction(value: unknown): value is StagingAction {
   if (action.kind === 'stage' || action.kind === 'unstage') {
     return isGitFileChange(action.change)
   }
+  if (
+    action.kind === 'stage-hunk' ||
+    action.kind === 'unstage-hunk' ||
+    action.kind === 'stage-line' ||
+    action.kind === 'unstage-line'
+  ) {
+    const target = action.target
+    if (
+      !isFilePreviewTarget(target) ||
+      target.source.kind !== 'working' ||
+      typeof action.hunkId !== 'string' ||
+      action.hunkId.length === 0 ||
+      typeof action.fingerprint !== 'string' ||
+      action.fingerprint.length === 0
+    ) {
+      return false
+    }
+    if (action.kind === 'stage-line' || action.kind === 'unstage-line') {
+      return typeof action.lineId === 'string' && action.lineId.length > 0
+    }
+    return true
+  }
   return action.kind === 'stage-all' || action.kind === 'unstage-all'
+}
+
+function isCommitMessageInput(value: unknown): value is CommitMessageInput {
+  if (typeof value !== 'object' || value === null) return false
+  const message = value as Record<string, unknown>
+  return typeof message.summary === 'string' && typeof message.description === 'string'
 }
 
 function repositoryErrorResult(
@@ -172,6 +204,23 @@ async function stageChanges(
     return { status: 'ok', repo: await applyStagingAction(root, action) }
   } catch (error) {
     return repositoryErrorResult(error, 'Could not update staging for this repository.')
+  }
+}
+
+/** Commit everything in the index with the supplied summary and description. */
+async function commitChanges(
+  _event: Electron.IpcMainInvokeEvent,
+  root: unknown,
+  message: unknown
+): Promise<CommitChangesResult> {
+  if (typeof root !== 'string' || root.length === 0 || !isCommitMessageInput(message)) {
+    return { status: 'error', message: 'Could not create this commit.' }
+  }
+
+  try {
+    return { status: 'ok', repo: await commitStagedChanges(root, message) }
+  } catch (error) {
+    return repositoryErrorResult(error, 'Could not create this commit.')
   }
 }
 
@@ -289,6 +338,7 @@ app.whenReady().then(() => {
   ipcMain.handle(REFRESH_REPOSITORY_CHANNEL, refreshRepository)
   ipcMain.handle(REPOSITORY_REVISION_CHANNEL, repositoryRevision)
   ipcMain.handle(STAGING_CHANNEL, stageChanges)
+  ipcMain.handle(COMMIT_CHANGES_CHANNEL, commitChanges)
   ipcMain.handle(CHECKOUT_BRANCH_CHANNEL, checkoutBranch)
   ipcMain.handle(COMMIT_FILES_CHANNEL, commitFiles)
   ipcMain.handle(FILE_PREVIEW_CHANNEL, filePreview)

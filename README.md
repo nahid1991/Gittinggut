@@ -1,34 +1,167 @@
-# gitkraken-clone
+<div align="center">
 
-An Electron application with React and TypeScript
+# Gittinggut
 
-## Recommended IDE Setup
+**A desktop Git client for understanding repository history — and building commits from the diff.**
 
-- [VSCode](https://code.visualstudio.com/) + [ESLint](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint) + [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode)
+[![Electron](https://img.shields.io/badge/Electron-44-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Tests](https://img.shields.io/badge/tests-64%20passing-2f855a)](#development-checks)
 
-## Project Setup
+[Overview](#overview) · [Features](#features) · [Getting started](#getting-started) · [Project structure](#project-structure) · [Technical guides](#technical-guides)
 
-### Install
+</div>
+
+## Overview
+
+Gittinggut is an Electron desktop app for exploring Git repositories visually and making small, deliberate commits. It draws the commit history as a lane graph, expands commits into their message and changed files, and opens any changed file as a readable unified diff.
+
+The working-tree pane is built around a three-step workflow: **read the diff → stage exactly what belongs in the commit → write the commit message**. Staging works at file, hunk, or individual-line granularity, and every write goes through the same typed main-process boundary as the rest of the app.
+
+The project is currently at the end of **Phase 3**.
+
+## Features
+
+### Repository and history
+
+- Open a repository from a native folder picker; one repository is open at a time.
+- Read all reachable commits and refs with `git`, then render them through a virtualized graph.
+- Lane-based commit graph with branch and tag chips, merge nodes, commit rows, and author avatars.
+- Check out a local or remote branch by double-clicking its chip; remote branches create a local tracking branch when needed.
+- Refresh automatically while a repository is open. Unchanged polls use a cheap SHA-256 revision of HEAD, refs, and the working tree; the full commit history is reloaded only when that revision changes.
+
+### Commit details and file diffs
+
+- Expand a commit to view its subject, message body, author, committer, co-authors, and date information.
+- List the files changed by a commit relative to its first parent.
+- Open a read-only unified diff for changed files from a commit, the staged index, or the unstaged working tree.
+- Show old/new line numbers, additions/removals, and explicit unavailable states for binary, format-only, oversized, and conflicted files.
+- Detect content limits and binary data before rendering; previews are capped at 512 kB per side and 4,000 rendered lines.
+
+### Staging and committing
+
+- **Whole file:** Stage File / Unstage File on hover; Stage All Changes / Unstage All Changes in section headers.
+- **Hunk:** Stage Hunk / Unstage Hunk from each diff header.
+- **Line:** A `+` gutter icon (stage) or `−` gutter icon (unstage) with an accessible “Stage this line” / “Unstage this line” tooltip.
+- Works from both the Path and Tree views of the working tree.
+- Whole-file and bulk actions use literal, validated repository paths; hunk and line actions build a filtered patch and apply it with `git apply --cached --recount`.
+- Stale diff selections are rejected with a fingerprint check before a patch is applied.
+- The commit composer takes a summary (72-character counter) plus an optional description and provides an enabled state only when there is staged content and a summary.
+- Commits support a subject and multiline body; unstaged changes are left untouched and the graph refreshes after the commit.
+
+### Interface
+
+- Working-tree layout: 33% unstaged, 33% staged, and 34% commit composer, with independently scrolling file lists.
+- Stale-while-refreshing snapshot handling: late poll replies cannot overwrite a newer checkout, stage, or commit.
+- Explicit loading, empty, error, and unavailable states throughout the panes.
+- No AI composer, destructive discard flow, amend UI, or editing in this phase.
+
+## Getting started
+
+### Requirements
+
+- **Node.js 22.12+** (required by Electron 44)
+- **npm**
+- **Git 2.23+** available on your `PATH`
+- A Git working tree to open in the app
+
+### Install and run
 
 ```bash
-$ npm install
+git clone https://github.com/nahid1991/Gittinggut.git
+cd Gittinggut
+npm install
+npm run dev
 ```
 
-### Development
+`npm run dev` starts Electron Vite in watch mode: main/preload changes rebuild and restart the Electron process, and renderer changes update through HMR.
+
+### Open a repository
+
+1. Select **Open repository** and choose any folder inside a Git working tree.
+2. Click the **// WIP** row above the history to open the working-tree pane.
+3. Click a changed file to open its diff.
+4. Stage or unstage from the row, hunk header, or changed-line gutter.
+5. Enter a commit summary, optionally add a description, and submit **Commit Staged Changes**.
+
+## Scripts
+
+| Command               | Purpose                                                     |
+| --------------------- | ----------------------------------------------------------- |
+| `npm run dev`         | Start Electron Vite in watch mode                           |
+| `npm run build`       | Typecheck and build the main, preload, and renderer bundles |
+| `npm start`           | Preview the production build                                |
+| `npm run build:win`   | Build a Windows package with electron-builder               |
+| `npm run build:mac`   | Build a macOS package with electron-builder                 |
+| `npm run build:linux` | Build a Linux package with electron-builder                 |
+| `npm test`            | Run the Node test suite (64 tests)                          |
+| `npm run typecheck`   | Typecheck the node and web TypeScript projects              |
+| `npm run lint`        | Run ESLint with the project’s Prettier rules                |
+| `npm run format`      | Format the repository with Prettier                         |
+
+### Development checks
 
 ```bash
-$ npm run dev
+npm test
+npm run typecheck
+npm run lint
+npm run build
 ```
 
-### Build
+The tests use temporary real Git repositories for the Git-touching behaviour; parsers and diff builders are tested as pure functions. No Git operations are mocked.
 
-```bash
-# For windows
-$ npm run build:win
+## Project structure
 
-# For macOS
-$ npm run build:mac
-
-# For Linux
-$ npm run build:linux
+```text
+src/
+  main/        Electron main process — git.ts, diff.ts, IPC handlers
+  preload/     contextBridge API exposed as window.api
+  shared/      Shared TypeScript contracts and channel names
+  renderer/    React UI
+    src/
+      components/  Commit graph, details, working tree, diff preview, commit composer
+      lib/         Graph layout, file tree, avatar and formatting helpers
+      assets/      Styling
+tests/         Node test suites for Git, diff, preview, stage and commit behaviour
+docs/          Technical guides for each phase
+resources/     Application icons
 ```
+
+### Architecture notes
+
+- The **renderer never runs Git**. React calls `window.api.*`; preload forwards the call through `ipcRenderer.invoke`; `ipcMain.handle` validates it and calls the relevant function in `src/main/git.ts`.
+- Read and write operations return typed result unions. Mutating operations return a fresh `RepoSnapshot`, which becomes the new renderer state.
+- Live refresh first calls `repo:revision`. The full snapshot is loaded only if that short revision differs from the displayed one; hidden windows and in-flight staging/commit operations pause the poll.
+- A `FileDiffPreview` contains structured hunks, stable hunk/line IDs, and a SHA-256 fingerprint. Main regenerates the diff, checks the fingerprint, and builds the patch from IDs; the renderer never submits arbitrary patch text.
+- Staging patches are applied to the index only (`git apply --cached`). Temporary patch and message files are removed in `finally` blocks.
+- Commit messages are written to a temporary file and passed with `git commit --file … --cleanup=whitespace`, preserving headings and avoiding shell quoting issues.
+
+## Technology
+
+- **Electron 44** with **electron-vite**
+- **React 19** + **TypeScript 5.9**
+- **simple-git** for Git process orchestration
+- **@tanstack/react-virtual** for the commit graph viewport
+- **lucide-react** icons
+- Node’s built-in `node:test` runner for tests
+
+No additional runtime dependency was introduced for the Phase 3 staging or commit features.
+
+## Technical guides
+
+These guides walk through the architecture and each phase’s commits in detail:
+
+- [Phase 1 — Opening a repository and drawing its commit graph](docs/phase-1-technical-guide.pdf)
+- [Phase 2 — Inspect, refresh, polish](docs/phase-2-technical-guide.pdf)
+- [Phase 3 — Details, staging and commit](docs/phase-3-technical-guide.pdf)
+
+## Current scope and limitations
+
+- One repository is open at a time; layout and selection are not persisted across restarts.
+- Hunk and line staging currently applies only to **modified tracked text files**. Untracked, added, deleted, renamed/copied, conflicted, binary, and format-only files remain file-level-only or read-only.
+- Individual-line staging is unavailable for files without a trailing newline; whole-hunk staging still works.
+- Staging excludes **discard hunk/line**, commit **amend**, and conflict-resolution controls.
+- Remote operations such as **fetch, pull, push, merge, and rebase** are not implemented.
+- The live check is polling, not a filesystem watcher. The initial repository load still reads the complete reachable history.
+- Graphify output under `graphify-out/` is generated tooling documentation and is not imported by the application.

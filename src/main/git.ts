@@ -1,10 +1,19 @@
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
 import { simpleGit, type SimpleGit } from 'simple-git'
+import {
+  buildNewFilePreview,
+  buildPartialPatch,
+  parseUnifiedDiff,
+  reverseDiffSelections,
+  type DiffLineSelection
+} from './diff.ts'
 import type {
+  CommitMessageInput,
+  DiffStagingAction,
   FileDiffPreview,
-  FilePreviewLine,
   FilePreviewResult,
   FilePreviewTarget,
   GitCommit,
@@ -17,6 +26,8 @@ import type {
   RepoSnapshot,
   StagingAction
 } from '../shared/git'
+
+export { buildNewFilePreview, parseUnifiedDiff } from './diff.ts'
 
 /** A problem with the selected folder that is safe to show to the user. */
 export class RepositoryError extends Error {
@@ -443,73 +454,6 @@ export function isBinaryBlob(buffer: Buffer | null): boolean {
   return false
 }
 
-export function parseUnifiedDiff(diff: string): FileDiffPreview {
-  if (!diff) return { lines: [], additions: 0, deletions: 0 }
-
-  const rawLines = diff.replace(/\n$/, '').split('\n')
-  const lines: FilePreviewLine[] = []
-  let additions = 0
-  let deletions = 0
-  let oldLine = 0
-  let newLine = 0
-  let inHunk = false
-
-  for (const raw of rawLines) {
-    const hunk = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
-    if (hunk) {
-      oldLine = Number(hunk[1])
-      newLine = Number(hunk[2])
-      inHunk = true
-      lines.push({ kind: 'hunk', text: raw, oldLine: null, newLine: null })
-      continue
-    }
-
-    if (inHunk && raw.startsWith('+')) {
-      lines.push({ kind: 'added', text: raw.slice(1), oldLine: null, newLine })
-      newLine += 1
-      additions += 1
-    } else if (inHunk && raw.startsWith('-')) {
-      lines.push({ kind: 'removed', text: raw.slice(1), oldLine, newLine: null })
-      oldLine += 1
-      deletions += 1
-    } else if (inHunk && raw.startsWith(' ')) {
-      lines.push({ kind: 'context', text: raw.slice(1), oldLine, newLine })
-      oldLine += 1
-      newLine += 1
-    } else if (inHunk && raw.startsWith('\\')) {
-      lines.push({ kind: 'meta', text: raw, oldLine: null, newLine: null })
-    } else {
-      // File headers, index lines, modes, and similarity metadata.
-      inHunk = false
-      lines.push({ kind: 'meta', text: raw, oldLine: null, newLine: null })
-    }
-  }
-
-  return { lines, additions, deletions }
-}
-
-export function buildNewFilePreview(text: string): FileDiffPreview {
-  const parts = text.split(/\r?\n/)
-  if (parts.length > 0 && parts[parts.length - 1] === '') parts.pop()
-  if (parts.length === 0) return { lines: [], additions: 0, deletions: 0 }
-
-  const lines: FilePreviewLine[] = [
-    { kind: 'hunk', text: `@@ -0,0 +1,${parts.length} @@`, oldLine: null, newLine: null }
-  ]
-  for (let index = 0; index < parts.length; index += 1) {
-    lines.push({ kind: 'added', text: parts[index], oldLine: null, newLine: index + 1 })
-  }
-  if (!text.endsWith('\n')) {
-    lines.push({
-      kind: 'meta',
-      text: '\\ No newline at end of file',
-      oldLine: null,
-      newLine: null
-    })
-  }
-  return { lines, additions: parts.length, deletions: 0 }
-}
-
 function looksLikeBinaryDiff(diff: string): boolean {
   return diff
     .split('\n')
@@ -546,7 +490,8 @@ async function readPreviewBlobs(
 async function readPreviewDiff(
   git: SimpleGit,
   target: FilePreviewTarget,
-  firstParent: string | null
+  firstParent: string | null,
+  reverse = false
 ): Promise<string> {
   const paths =
     target.oldPath && target.oldPath !== target.path ? [target.oldPath, target.path] : [target.path]
@@ -582,7 +527,15 @@ async function readPreviewDiff(
   }
 
   if (target.source.side === 'staged') {
-    return git.raw(['--literal-pathspecs', 'diff', '--cached', ...diffOptions, '--', ...paths])
+    return git.raw([
+      '--literal-pathspecs',
+      'diff',
+      '--cached',
+      ...(reverse ? ['-R'] : []),
+      ...diffOptions,
+      '--',
+      ...paths
+    ])
   }
 
   return git.raw(['--literal-pathspecs', 'diff', ...diffOptions, '--', ...paths])
@@ -833,6 +786,89 @@ function stagingPaths(change: GitFileChange): string[] {
   return [path]
 }
 
+function isDiffStagingAction(action: StagingAction): action is DiffStagingAction {
+  return (
+    action.kind === 'stage-hunk' ||
+    action.kind === 'unstage-hunk' ||
+    action.kind === 'stage-line' ||
+    action.kind === 'unstage-line'
+  )
+}
+
+function diffSelectionFor(preview: FileDiffPreview, action: DiffStagingAction): DiffLineSelection {
+  const hunk = preview.hunks.find((candidate) => candidate.id === action.hunkId)
+  if (!hunk) throw new RepositoryError('The selected hunk no longer exists in this diff.')
+  if (!('lineId' in action)) return { hunkId: hunk.id }
+
+  const line = hunk.lines.find((candidate) => candidate.id === action.lineId)
+  if (!line || (line.kind !== 'added' && line.kind !== 'removed')) {
+    throw new RepositoryError('The selected line is not a changed line in this hunk.')
+  }
+  return { hunkId: hunk.id, lineIds: [line.id] }
+}
+
+/**
+ * Apply a hunk or line selection to the index. The forward diff is always
+ * verified against the fingerprint the renderer displayed, then reversed for
+ * unstaging so only the chosen lines move back out of the index.
+ */
+async function runDiffStagingCommand(git: SimpleGit, action: DiffStagingAction): Promise<void> {
+  const source = action.target.source
+  if (source.kind !== 'working') {
+    throw new RepositoryError('Only working-tree diffs can be staged or unstaged.')
+  }
+
+  const staging = action.kind === 'stage-hunk' || action.kind === 'stage-line'
+  if (staging !== (source.side === 'unstaged')) {
+    throw new RepositoryError('That staging action does not match this diff side.')
+  }
+  if (action.target.status !== 'modified') {
+    throw new RepositoryError('Line and hunk staging is only available for modified text files.')
+  }
+
+  const path = validateRepoRelativePath(action.target.path)
+  const oldPath =
+    action.target.oldPath === null ? null : validateRepoRelativePath(action.target.oldPath)
+  const target = { ...action.target, path, oldPath }
+
+  const forwardDiff = await readPreviewDiff(git, target, null)
+  const forwardPreview = parseUnifiedDiff(forwardDiff)
+  if (forwardPreview.fingerprint !== action.fingerprint) {
+    throw new RepositoryError('This diff changed. Reload the preview and try again.')
+  }
+
+  const selection = diffSelectionFor(forwardPreview, action)
+  if (
+    (action.kind === 'stage-line' || action.kind === 'unstage-line') &&
+    forwardPreview.hunks
+      .find((candidate) => candidate.id === action.hunkId)
+      ?.lines.some((line) => line.kind === 'no-newline')
+  ) {
+    throw new RepositoryError(
+      'Line staging is unavailable for a file without a trailing newline. Stage the whole hunk instead.'
+    )
+  }
+
+  let patch: string
+  if (staging) {
+    patch = buildPartialPatch(forwardDiff, [selection])
+  } else {
+    const reverseDiff = await readPreviewDiff(git, target, null, true)
+    const reversePreview = parseUnifiedDiff(reverseDiff)
+    const reverseSelection = reverseDiffSelections(forwardPreview, reversePreview, selection)
+    patch = buildPartialPatch(reverseDiff, reverseSelection)
+  }
+
+  const patchDir = await mkdtemp(join(tmpdir(), 'gittinggut-patch-'))
+  try {
+    const patchPath = join(patchDir, 'selection.patch')
+    await writeFile(patchPath, patch, 'utf8')
+    await git.raw(['apply', '--cached', '--recount', '--whitespace=nowarn', patchPath])
+  } finally {
+    await rm(patchDir, { recursive: true, force: true })
+  }
+}
+
 async function runStagingCommand(git: SimpleGit, action: StagingAction): Promise<void> {
   switch (action.kind) {
     case 'stage-all':
@@ -885,7 +921,11 @@ export async function applyStagingAction(
 
   const git = gitFor(root)
   try {
-    await runStagingCommand(git, action)
+    if (isDiffStagingAction(action)) {
+      await runDiffStagingCommand(git, action)
+    } else {
+      await runStagingCommand(git, action)
+    }
   } catch (error) {
     if (error instanceof RepositoryError) throw error
     const detail = (error instanceof Error ? error.message : String(error))
@@ -893,11 +933,63 @@ export async function applyStagingAction(
       .map((line) => line.trim().replace(/^error:\s*/i, ''))
       .filter(Boolean)
       .join(' ')
-    const fallback =
-      action.kind === 'stage' || action.kind === 'stage-all'
-        ? 'Could not stage these changes.'
-        : 'Could not unstage these changes.'
+    const fallback = action.kind.startsWith('stage')
+      ? 'Could not stage these changes.'
+      : 'Could not unstage these changes.'
     throw new RepositoryError(detail || fallback)
+  }
+
+  return loadRepository(root)
+}
+
+/**
+ * Create a commit from the index using the supplied message. Unstaged changes
+ * are intentionally left untouched.
+ */
+export async function commitStagedChanges(
+  folder: string,
+  message: CommitMessageInput
+): Promise<RepoSnapshot> {
+  const root = await resolveRepoRoot(folder)
+  if (!root) {
+    throw new RepositoryError(
+      "That folder isn't inside a Git working tree. Choose a folder that belongs to a Git repository."
+    )
+  }
+
+  const summary = message.summary.trim()
+  const description = message.description.trim()
+  if (!summary) throw new RepositoryError('Enter a commit summary.')
+  if (/[\r\n]/.test(summary)) {
+    throw new RepositoryError('The commit summary must be a single line.')
+  }
+  if (summary.includes('\0') || description.includes('\0')) {
+    throw new RepositoryError('The commit message contains invalid characters.')
+  }
+
+  const git = gitFor(root)
+  let messageDir: string | null = null
+  try {
+    const { staged } = await readWorkingTree(git)
+    if (staged.length === 0) {
+      throw new RepositoryError('There are no staged changes to commit.')
+    }
+
+    messageDir = await mkdtemp(join(tmpdir(), 'gittinggut-commit-'))
+    const messagePath = join(messageDir, 'COMMIT_EDITMSG')
+    const contents = description ? `${summary}\n\n${description}\n` : `${summary}\n`
+    await writeFile(messagePath, contents, 'utf8')
+    await git.raw(['commit', '--file', messagePath, '--cleanup=whitespace'])
+  } catch (error) {
+    if (error instanceof RepositoryError) throw error
+    const detail = (error instanceof Error ? error.message : String(error))
+      .split('\n')
+      .map((line) => line.trim().replace(/^error:\s*/i, ''))
+      .filter(Boolean)
+      .join(' ')
+    throw new RepositoryError(detail || 'Could not create this commit.')
+  } finally {
+    if (messageDir) await rm(messageDir, { recursive: true, force: true })
   }
 
   return loadRepository(root)

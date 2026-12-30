@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import {
   CHECKOUT_BRANCH_CHANNEL,
+  COMMIT_CHANGES_CHANNEL,
   COMMIT_FILES_CHANNEL,
   FILE_PREVIEW_CHANNEL,
   OPEN_REPOSITORY_CHANNEL,
@@ -9,6 +10,8 @@ import {
   REPOSITORY_REVISION_CHANNEL,
   STAGING_CHANNEL,
   type CheckoutBranchResult,
+  type CommitChangesResult,
+  type CommitMessageInput,
   type CommitFilesResult,
   type FilePreviewResult,
   type FilePreviewTarget,
@@ -29,6 +32,8 @@ const api: RendererApi = {
     ipcRenderer.invoke(REPOSITORY_REVISION_CHANNEL, root),
   stageChanges: (root: string, action: StagingAction): Promise<StagingResult> =>
     ipcRenderer.invoke(STAGING_CHANNEL, root, action),
+  commitChanges: (root: string, message: CommitMessageInput): Promise<CommitChangesResult> =>
+    ipcRenderer.invoke(COMMIT_CHANGES_CHANNEL, root, message),
   checkoutBranch: (root: string, fullName: string): Promise<CheckoutBranchResult> =>
     ipcRenderer.invoke(CHECKOUT_BRANCH_CHANNEL, root, fullName),
   commitFiles: (root: string, hash: string): Promise<CommitFilesResult> =>

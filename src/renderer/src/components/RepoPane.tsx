@@ -1,6 +1,12 @@
 import { useState } from 'react'
 import { CircleAlert, FolderGit2, FolderOpen, GitBranch, LoaderCircle, X } from 'lucide-react'
-import type { FilePreviewTarget, GitRef, RepoSnapshot, StagingAction } from '../../../shared/git'
+import type {
+  CommitMessageInput,
+  FilePreviewTarget,
+  GitRef,
+  RepoSnapshot,
+  StagingAction
+} from '../../../shared/git'
 import { hasWorkingTreeChanges } from '../lib/workingTreeSummary'
 import { CommitDetails } from './CommitDetails'
 import { CommitGraph } from './CommitGraph'
@@ -15,12 +21,14 @@ interface RepoPaneProps {
   refreshing: boolean
   checkingOutBranch: string | null
   stagingAction: StagingAction | null
+  committing: boolean
   rightPanel: RightPanelState | null
   error: string | null
   onOpenAnother: () => void
   onRefresh: () => void
   onCheckoutBranch: (gitRef: GitRef) => void
   onStageAction: (action: StagingAction) => void
+  onCommitChanges: (message: CommitMessageInput) => Promise<boolean>
   onToggleCommit: (hash: string) => void
   onToggleWorkingChanges: () => void
   onCloseRightPanel: () => void
@@ -33,12 +41,14 @@ export function RepoPane({
   refreshing,
   checkingOutBranch,
   stagingAction,
+  committing,
   rightPanel,
   error,
   onOpenAnother,
   onRefresh,
   onCheckoutBranch,
   onStageAction,
+  onCommitChanges,
   onToggleCommit,
   onToggleWorkingChanges,
   onCloseRightPanel,
@@ -120,7 +130,7 @@ export function RepoPane({
             type="button"
             className="ghost-button"
             onClick={onOpenAnother}
-            disabled={busy || checkingOutBranch !== null || stagingBusy}
+            disabled={busy || checkingOutBranch !== null || stagingBusy || committing}
             title="Open a different Git repository"
           >
             {busy ? (
@@ -181,7 +191,7 @@ export function RepoPane({
                 repo={repo}
                 checkingOutBranch={checkingOutBranch}
                 branchActionsDisabled={
-                  busy || refreshing || checkingOutBranch !== null || stagingBusy
+                  busy || refreshing || checkingOutBranch !== null || stagingBusy || committing
                 }
                 onCheckoutBranch={onCheckoutBranch}
                 selectedCommitHash={selectedCommit?.hash ?? null}
@@ -197,6 +207,8 @@ export function RepoPane({
               repoRoot={repo.root}
               target={previewTarget}
               revision={repo}
+              actionsDisabled={busy || refreshing || checkingOutBranch !== null || stagingBusy}
+              onStageAction={onStageAction}
               onBack={clearPreview}
             />
           )}
@@ -218,10 +230,12 @@ export function RepoPane({
           busy={busy || checkingOutBranch !== null}
           refreshing={refreshing}
           stagingAction={stagingAction}
+          committing={committing}
           onRefresh={onRefresh}
           onClose={handleCloseRightPanel}
           onPreviewFile={openPreview}
           onStageAction={handleStageAction}
+          onCommitChanges={onCommitChanges}
           hidden={!workingChangesOpen}
         />
       </div>
