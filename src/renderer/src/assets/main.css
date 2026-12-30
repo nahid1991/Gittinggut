@@ -1338,7 +1338,18 @@ button.commit-refs__more[aria-expanded='true'] {
   margin-top: 8px;
 }
 
+.file-section__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 33px;
+  padding-right: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
 .file-section__heading {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: inherit;
   font-weight: inherit;
@@ -1351,7 +1362,6 @@ button.commit-refs__more[aria-expanded='true'] {
   width: 100%;
   height: 33px;
   padding: 0 12px;
-  border-bottom: 1px solid var(--border);
   color: var(--text);
   font-size: 12.5px;
   font-weight: 600;
@@ -1380,6 +1390,36 @@ button.commit-refs__more[aria-expanded='true'] {
   color: var(--text-faint);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+.file-section__action {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--action-color) 75%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--action-color) 14%, transparent);
+  color: var(--action-color);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.file-section__action:hover:not(:disabled),
+.file-change__action:hover:not(:disabled) {
+  border-color: var(--action-color);
+  background: color-mix(in srgb, var(--action-color) 24%, transparent);
+}
+
+.file-section__action--unstaged,
+.file-change__action--stage {
+  --action-color: #45c98c;
+}
+
+.file-section__action--staged,
+.file-change__action--unstage {
+  --action-color: var(--danger);
 }
 
 .file-section__empty {
@@ -1419,6 +1459,65 @@ button.commit-refs__more[aria-expanded='true'] {
   background: var(--bg-hover);
 }
 
+.file-change__main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  color: inherit;
+  text-align: left;
+}
+
+.file-change__action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 21px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--action-color) 75%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--action-color) 14%, transparent);
+  color: var(--action-color);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.1s ease,
+    background-color 0.1s ease,
+    border-color 0.1s ease;
+}
+
+.file-change:hover .file-change__action,
+.file-change:focus-within .file-change__action {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.file-change__action:disabled {
+  opacity: 0;
+}
+
+.file-change:hover .file-change__action:disabled,
+.file-change:focus-within .file-change__action:disabled {
+  opacity: 0.6;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .file-change__action {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .file-change__action:disabled {
+    opacity: 0.6;
+  }
+}
+
 .file-change[data-status='added'],
 .file-change[data-status='untracked'] {
   --file-status-color: #45c98c;
@@ -1455,6 +1554,7 @@ button.commit-refs__more[aria-expanded='true'] {
 }
 
 .file-change__path {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

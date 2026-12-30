@@ -1,10 +1,10 @@
 {
-  "name": "gitkraken-clone",
+  "name": "gittinggut",
   "version": "1.0.0",
-  "description": "An Electron application with React and TypeScript",
+  "description": "This is a tool to visualize git repositories. For now at least.",
   "main": "./out/main/index.js",
   "author": "example.com",
-  "homepage": "https://electron-vite.org",
+  "homepage": "https://github.com/nahid1991/Gittinggut",
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CircleAlert, FolderGit2, FolderOpen, LoaderCircle } from 'lucide-react'
-import type { GitRef, RepoSnapshot } from '../../shared/git'
+import type { GitRef, RepoSnapshot, StagingAction } from '../../shared/git'
 import { RepoPane } from './components/RepoPane'
 import { hasWorkingTreeChanges } from './lib/workingTreeSummary'
 
@@ -26,11 +26,12 @@ export default function App(): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [checkingOutBranch, setCheckingOutBranch] = useState<string | null>(null)
+  const [stagingAction, setStagingAction] = useState<StagingAction | null>(null)
   const [rightPanel, setRightPanel] = useState<RightPanelState | null>(null)
   const snapshotVersionRef = useRef(0)
 
   const openRepository = useCallback(async (): Promise<void> => {
-    if (busy) return
+    if (busy || checkingOutBranch !== null || stagingAction !== null) return
     setBusy(true)
     setError(null)
 
@@ -50,10 +51,10 @@ export default function App(): React.JSX.Element {
     } finally {
       setBusy(false)
     }
-  }, [busy])
+  }, [busy, checkingOutBranch, stagingAction])
 
   const refreshRepository = useCallback(async (): Promise<void> => {
-    if (!repo || refreshing || checkingOutBranch !== null) return
+    if (!repo || refreshing || checkingOutBranch !== null || stagingAction !== null) return
     const root = repo.root
     setRefreshing(true)
     setError(null)
@@ -78,11 +79,11 @@ export default function App(): React.JSX.Element {
     } finally {
       setRefreshing(false)
     }
-  }, [repo, refreshing, checkingOutBranch])
+  }, [repo, refreshing, checkingOutBranch, stagingAction])
 
   const checkoutBranch = useCallback(
     async (gitRef: GitRef): Promise<void> => {
-      if (!repo || checkingOutBranch !== null) return
+      if (!repo || checkingOutBranch !== null || stagingAction !== null) return
       const root = repo.root
       setCheckingOutBranch(gitRef.fullName)
       setError(null)
@@ -106,7 +107,38 @@ export default function App(): React.JSX.Element {
         setCheckingOutBranch(null)
       }
     },
-    [repo, checkingOutBranch]
+    [repo, checkingOutBranch, stagingAction]
+  )
+
+  const changeStaging = useCallback(
+    async (action: StagingAction): Promise<void> => {
+      if (!repo || busy || refreshing || checkingOutBranch !== null || stagingAction !== null)
+        return
+      const root = repo.root
+      setStagingAction(action)
+      setError(null)
+      // Invalidate a live-refresh probe that started before this action.
+      snapshotVersionRef.current += 1
+
+      try {
+        const result = await window.api.stageChanges(root, action)
+
+        if (result.status === 'ok') {
+          snapshotVersionRef.current += 1
+          setRepo((current) =>
+            current && current.root === result.repo.root ? result.repo : current
+          )
+          setRightPanel((current) => retainValidPanel(current, result.repo))
+        } else {
+          setError(result.message)
+        }
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause))
+      } finally {
+        setStagingAction(null)
+      }
+    },
+    [repo, busy, refreshing, checkingOutBranch, stagingAction]
   )
 
   const toggleCommit = useCallback((hash: string): void => {
@@ -122,22 +154,23 @@ export default function App(): React.JSX.Element {
   const closeRightPanel = useCallback((): void => setRightPanel(null), [])
 
   useEffect(() => {
-    document.title = repo ? `${repo.name} — GitKraken Clone` : 'GitKraken Clone'
+    document.title = repo ? `${repo.name} — Gittinggut` : 'Gittinggut'
   }, [repo])
 
   const repoRoot = repo?.root ?? null
   const repoRevision = repo?.revision ?? null
+  const stagingBusy = stagingAction !== null
 
   // Keep the view live: external Git operations (reset, commit, checkout,
   // staging, edits) change the snapshot without anyone pressing refresh.
   useEffect(() => {
-    if (!repoRoot || repoRevision === null) return
+    if (!repoRoot || repoRevision === null || stagingBusy) return
 
     let cancelled = false
     let inFlight = false
 
     const checkForChanges = async (): Promise<void> => {
-      if (cancelled || inFlight || document.visibilityState === 'hidden') return
+      if (cancelled || inFlight || stagingBusy || document.visibilityState === 'hidden') return
       inFlight = true
       const versionAtStart = snapshotVersionRef.current
 
@@ -178,7 +211,7 @@ export default function App(): React.JSX.Element {
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [repoRoot, repoRevision])
+  }, [repoRoot, repoRevision, stagingBusy])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -204,11 +237,13 @@ export default function App(): React.JSX.Element {
         busy={busy}
         refreshing={refreshing}
         checkingOutBranch={checkingOutBranch}
+        stagingAction={stagingAction}
         rightPanel={rightPanel}
         error={error}
         onOpenAnother={() => void openRepository()}
         onRefresh={() => void refreshRepository()}
         onCheckoutBranch={(gitRef) => void checkoutBranch(gitRef)}
+        onStageAction={(action) => void changeStaging(action)}
         onToggleCommit={toggleCommit}
         onToggleWorkingChanges={toggleWorkingChanges}
         onCloseRightPanel={closeRightPanel}

@@ -14,7 +14,8 @@ import type {
   GitRef,
   GitRefKind,
   GitWorkingTree,
-  RepoSnapshot
+  RepoSnapshot,
+  StagingAction
 } from '../shared/git'
 
 /** A problem with the selected folder that is safe to show to the user. */
@@ -382,7 +383,7 @@ function firstParentOf(git: SimpleGit, hash: string): Promise<string | null> {
     .catch(() => null)
 }
 
-function previewPath(path: string): string {
+function validateRepoRelativePath(path: string): string {
   if (
     !path ||
     path.includes('\0') ||
@@ -599,8 +600,8 @@ export async function loadFilePreview(
     )
   }
 
-  const path = previewPath(target.path)
-  const oldPath = target.oldPath === null ? null : previewPath(target.oldPath)
+  const path = validateRepoRelativePath(target.path)
+  const oldPath = target.oldPath === null ? null : validateRepoRelativePath(target.oldPath)
   const normalized = { ...target, path, oldPath }
 
   if (normalized.source.kind === 'commit' && !/^[0-9a-f]{4,64}$/i.test(normalized.source.hash)) {
@@ -808,4 +809,96 @@ export async function loadRepositoryRevision(folder: string): Promise<string> {
     const detail = error instanceof Error ? error.message : String(error)
     throw new RepositoryError(`Could not read this repository: ${detail}`)
   }
+}
+
+async function hasGitHead(git: SimpleGit): Promise<boolean> {
+  try {
+    return (await git.raw(['rev-parse', '--verify', '--quiet', 'HEAD'])).trim().length > 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Paths whose index entries belong to one change. A rename has two entries to
+ * update; a copy only owns its destination, so its source is left untouched.
+ */
+function stagingPaths(change: GitFileChange): string[] {
+  const path = validateRepoRelativePath(change.path)
+  if (change.oldPath !== null) validateRepoRelativePath(change.oldPath)
+
+  if (change.status === 'renamed' && change.oldPath !== null && change.oldPath !== path) {
+    return [change.oldPath, path]
+  }
+  return [path]
+}
+
+async function runStagingCommand(git: SimpleGit, action: StagingAction): Promise<void> {
+  switch (action.kind) {
+    case 'stage-all':
+      await git.raw(['--literal-pathspecs', 'add', '-A', '--', '.'])
+      return
+    case 'unstage-all':
+      if (await hasGitHead(git)) {
+        await git.raw(['--literal-pathspecs', 'restore', '--staged', '--source=HEAD', '--', '.'])
+      } else {
+        await git.raw(['rm', '--cached', '-r', '-f', '--ignore-unmatch', '--', '.'])
+      }
+      return
+    case 'stage': {
+      const paths = stagingPaths(action.change)
+      await git.raw(['--literal-pathspecs', 'add', '-A', '--', ...paths])
+      return
+    }
+    case 'unstage': {
+      const paths = stagingPaths(action.change)
+      if (await hasGitHead(git)) {
+        await git.raw([
+          '--literal-pathspecs',
+          'restore',
+          '--staged',
+          '--source=HEAD',
+          '--',
+          ...paths
+        ])
+      } else {
+        await git.raw(['rm', '--cached', '-f', '--ignore-unmatch', '--', ...paths])
+      }
+    }
+  }
+}
+
+/**
+ * Stage or unstage one change, or all changes, then return a fresh snapshot.
+ * Working-tree files are never rewritten by an unstage operation.
+ */
+export async function applyStagingAction(
+  folder: string,
+  action: StagingAction
+): Promise<RepoSnapshot> {
+  const root = await resolveRepoRoot(folder)
+  if (!root) {
+    throw new RepositoryError(
+      "That folder isn't inside a Git working tree. Choose a folder that belongs to a Git repository."
+    )
+  }
+
+  const git = gitFor(root)
+  try {
+    await runStagingCommand(git, action)
+  } catch (error) {
+    if (error instanceof RepositoryError) throw error
+    const detail = (error instanceof Error ? error.message : String(error))
+      .split('\n')
+      .map((line) => line.trim().replace(/^error:\s*/i, ''))
+      .filter(Boolean)
+      .join(' ')
+    const fallback =
+      action.kind === 'stage' || action.kind === 'stage-all'
+        ? 'Could not stage these changes.'
+        : 'Could not unstage these changes.'
+    throw new RepositoryError(detail || fallback)
+  }
+
+  return loadRepository(root)
 }

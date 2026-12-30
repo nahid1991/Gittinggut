@@ -92,6 +92,15 @@ export type OpenRepositoryResult =
 export type RefreshRepositoryResult =
   { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
 
+export type StagingAction =
+  | { kind: 'stage'; change: GitFileChange }
+  | { kind: 'unstage'; change: GitFileChange }
+  | { kind: 'stage-all' }
+  | { kind: 'unstage-all' }
+
+export type StagingResult =
+  { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
+
 export type RepositoryRevisionResult =
   { status: 'ok'; revision: string } | { status: 'error'; message: string }
 
@@ -137,6 +146,7 @@ export type FilePreviewResult =
 export const OPEN_REPOSITORY_CHANNEL = 'repo:open'
 export const REFRESH_REPOSITORY_CHANNEL = 'repo:refresh'
 export const REPOSITORY_REVISION_CHANNEL = 'repo:revision'
+export const STAGING_CHANNEL = 'repo:staging'
 export const CHECKOUT_BRANCH_CHANNEL = 'branch:checkout'
 export const COMMIT_FILES_CHANNEL = 'repo:commit-files'
 export const FILE_PREVIEW_CHANNEL = 'repo:file-preview'
@@ -151,6 +161,11 @@ export interface RendererApi {
    * by live refresh so an unchanged repository never sends its full history.
    */
   repositoryRevision: (root: string) => Promise<RepositoryRevisionResult>
+  /**
+   * Stage or unstage one file, or every changed file. Returns a fresh snapshot
+   * so the working-tree lists stay authoritative.
+   */
+  stageChanges: (root: string, action: StagingAction) => Promise<StagingResult>
   /**
    * Check out a local or remote branch by its full ref name — for example
    * `refs/heads/main` or `refs/remotes/origin/feature`. Returns a fresh snapshot.

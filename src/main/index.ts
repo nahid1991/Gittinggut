@@ -3,6 +3,7 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import {
+  applyStagingAction,
   checkoutBranch as checkoutBranchInRepository,
   loadCommitFiles,
   loadFilePreview,
@@ -17,14 +18,18 @@ import {
   OPEN_REPOSITORY_CHANNEL,
   REFRESH_REPOSITORY_CHANNEL,
   REPOSITORY_REVISION_CHANNEL,
+  STAGING_CHANNEL,
   type CheckoutBranchResult,
   type CommitFilesResult,
   type FilePreviewResult,
   type FilePreviewTarget,
+  type GitFileChange,
   type GitFileStatus,
   type OpenRepositoryResult,
   type RefreshRepositoryResult,
-  type RepositoryRevisionResult
+  type RepositoryRevisionResult,
+  type StagingAction,
+  type StagingResult
 } from '../shared/git'
 
 const FILE_STATUSES: readonly GitFileStatus[] = [
@@ -58,6 +63,27 @@ function isFilePreviewTarget(value: unknown): value is FilePreviewTarget {
     return source.side === 'staged' || source.side === 'unstaged'
   }
   return false
+}
+
+function isGitFileChange(value: unknown): value is GitFileChange {
+  if (typeof value !== 'object' || value === null) return false
+  const change = value as Record<string, unknown>
+  return (
+    typeof change.path === 'string' &&
+    change.path.length > 0 &&
+    (change.oldPath === null || typeof change.oldPath === 'string') &&
+    typeof change.status === 'string' &&
+    FILE_STATUSES.includes(change.status as GitFileStatus)
+  )
+}
+
+function isStagingAction(value: unknown): value is StagingAction {
+  if (typeof value !== 'object' || value === null) return false
+  const action = value as Record<string, unknown>
+  if (action.kind === 'stage' || action.kind === 'unstage') {
+    return isGitFileChange(action.change)
+  }
+  return action.kind === 'stage-all' || action.kind === 'unstage-all'
 }
 
 function repositoryErrorResult(
@@ -129,6 +155,23 @@ async function repositoryRevision(
     return { status: 'ok', revision: await loadRepositoryRevision(root) }
   } catch (error) {
     return repositoryErrorResult(error, 'Could not check this repository for changes.')
+  }
+}
+
+/** Stage or unstage one change, or every change, and return the new snapshot. */
+async function stageChanges(
+  _event: Electron.IpcMainInvokeEvent,
+  root: unknown,
+  action: unknown
+): Promise<StagingResult> {
+  if (typeof root !== 'string' || root.length === 0 || !isStagingAction(action)) {
+    return { status: 'error', message: 'Could not update staging for this repository.' }
+  }
+
+  try {
+    return { status: 'ok', repo: await applyStagingAction(root, action) }
+  } catch (error) {
+    return repositoryErrorResult(error, 'Could not update staging for this repository.')
   }
 }
 
@@ -245,6 +288,7 @@ app.whenReady().then(() => {
   ipcMain.handle(OPEN_REPOSITORY_CHANNEL, openRepository)
   ipcMain.handle(REFRESH_REPOSITORY_CHANNEL, refreshRepository)
   ipcMain.handle(REPOSITORY_REVISION_CHANNEL, repositoryRevision)
+  ipcMain.handle(STAGING_CHANNEL, stageChanges)
   ipcMain.handle(CHECKOUT_BRANCH_CHANNEL, checkoutBranch)
   ipcMain.handle(COMMIT_FILES_CHANNEL, commitFiles)
   ipcMain.handle(FILE_PREVIEW_CHANNEL, filePreview)
