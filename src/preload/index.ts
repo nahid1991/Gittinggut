@@ -34,8 +34,12 @@ const api: RendererApi = {
     ipcRenderer.invoke(STAGING_CHANNEL, root, action),
   commitChanges: (root: string, message: CommitMessageInput): Promise<CommitChangesResult> =>
     ipcRenderer.invoke(COMMIT_CHANGES_CHANNEL, root, message),
-  checkoutBranch: (root: string, fullName: string): Promise<CheckoutBranchResult> =>
-    ipcRenderer.invoke(CHECKOUT_BRANCH_CHANNEL, root, fullName),
+  checkoutBranch: (
+    root: string,
+    fullName: string,
+    confirmed = false
+  ): Promise<CheckoutBranchResult> =>
+    ipcRenderer.invoke(CHECKOUT_BRANCH_CHANNEL, root, fullName, confirmed),
   commitFiles: (root: string, hash: string): Promise<CommitFilesResult> =>
     ipcRenderer.invoke(COMMIT_FILES_CHANNEL, root, hash),
   filePreview: (root: string, target: FilePreviewTarget): Promise<FilePreviewResult> =>

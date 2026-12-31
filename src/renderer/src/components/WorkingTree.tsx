@@ -42,6 +42,8 @@ interface WorkingTreeProps {
   onPreviewFile: (target: FilePreviewTarget) => void
   onStageAction: (action: StagingAction) => void
   onCommitChanges: (message: CommitMessageInput) => Promise<boolean>
+  /** The working-tree file currently open in the diff preview, if any. */
+  selectedPreview: FilePreviewTarget | null
   /** True while the right panel is showing commit details instead. */
   hidden: boolean
 }
@@ -58,6 +60,7 @@ export function WorkingTree({
   onPreviewFile,
   onStageAction,
   onCommitChanges,
+  selectedPreview,
   hidden
 }: WorkingTreeProps): React.JSX.Element {
   // Guard for a stale dev main process from a build that predates this pane.
@@ -66,6 +69,9 @@ export function WorkingTree({
   const unstaged = workingTree?.unstaged ?? NO_CHANGES
   const [view, setView] = useState<ViewMode>('path')
   const actionsDisabled = busy || refreshing || stagingAction !== null || committing
+  const selectedPath = selectedPreview?.source.kind === 'working' ? selectedPreview.path : null
+  const selectedSide =
+    selectedPreview?.source.kind === 'working' ? selectedPreview.source.side : null
 
   const changedFileCount = useMemo(() => {
     const paths = new Set<string>()
@@ -186,6 +192,7 @@ export function WorkingTree({
           changes={unstaged}
           view={view}
           emptyText="No unstaged changes"
+          selectedPath={selectedSide === 'unstaged' ? selectedPath : null}
           actionsDisabled={actionsDisabled}
           onStageAction={onStageAction}
           onSelect={(change) =>
@@ -203,6 +210,7 @@ export function WorkingTree({
           changes={staged}
           view={view}
           emptyText="No staged changes"
+          selectedPath={selectedSide === 'staged' ? selectedPath : null}
           actionsDisabled={actionsDisabled}
           onStageAction={onStageAction}
           onSelect={(change) =>
@@ -231,6 +239,7 @@ interface FileSectionProps {
   changes: GitFileChange[]
   view: ViewMode
   emptyText: string
+  selectedPath: string | null
   actionsDisabled: boolean
   onSelect: (change: GitFileChange) => void
   onStageAction: (action: StagingAction) => void
@@ -242,6 +251,7 @@ function FileSection({
   changes,
   view,
   emptyText,
+  selectedPath,
   actionsDisabled,
   onSelect,
   onStageAction
@@ -295,6 +305,7 @@ function FileSection({
               changes={changes}
               label={title}
               side={side}
+              selectedPath={selectedPath}
               actionsDisabled={actionsDisabled}
               onSelect={onSelect}
               onStageAction={onStageAction}
@@ -305,6 +316,7 @@ function FileSection({
                 <FileChangeRow
                   key={change.path}
                   change={change}
+                  selected={change.path === selectedPath}
                   onSelect={onSelect}
                   action={fileAction(change, side, actionsDisabled, onStageAction)}
                 />
@@ -339,6 +351,7 @@ function FileTree({
   changes,
   label,
   side,
+  selectedPath,
   actionsDisabled,
   onSelect,
   onStageAction
@@ -346,6 +359,7 @@ function FileTree({
   changes: GitFileChange[]
   label: string
   side: FileSide
+  selectedPath: string | null
   actionsDisabled: boolean
   onSelect: (change: GitFileChange) => void
   onStageAction: (action: StagingAction) => void
@@ -372,6 +386,7 @@ function FileTree({
         collapsedDirectories={collapsedDirectories}
         onToggleDirectory={toggleDirectory}
         side={side}
+        selectedPath={selectedPath}
         actionsDisabled={actionsDisabled}
         onSelect={onSelect}
         onStageAction={onStageAction}
@@ -386,6 +401,7 @@ interface FileTreeNodesProps {
   collapsedDirectories: ReadonlySet<string>
   onToggleDirectory: (path: string) => void
   side: FileSide
+  selectedPath: string | null
   actionsDisabled: boolean
   onSelect: (change: GitFileChange) => void
   onStageAction: (action: StagingAction) => void
@@ -397,6 +413,7 @@ function FileTreeNodes({
   collapsedDirectories,
   onToggleDirectory,
   side,
+  selectedPath,
   actionsDisabled,
   onSelect,
   onStageAction
@@ -413,6 +430,7 @@ function FileTreeNodes({
               collapsedDirectories={collapsedDirectories}
               onToggleDirectory={onToggleDirectory}
               side={side}
+              selectedPath={selectedPath}
               actionsDisabled={actionsDisabled}
               onSelect={onSelect}
               onStageAction={onStageAction}
@@ -426,6 +444,7 @@ function FileTreeNodes({
             change={node.change}
             depth={depth}
             nameOnly
+            selected={node.change.path === selectedPath}
             onSelect={onSelect}
             action={fileAction(node.change, side, actionsDisabled, onStageAction)}
           />
@@ -441,6 +460,7 @@ interface DirectoryNodeProps {
   collapsedDirectories: ReadonlySet<string>
   onToggleDirectory: (path: string) => void
   side: FileSide
+  selectedPath: string | null
   actionsDisabled: boolean
   onSelect: (change: GitFileChange) => void
   onStageAction: (action: StagingAction) => void
@@ -452,6 +472,7 @@ function DirectoryNode({
   collapsedDirectories,
   onToggleDirectory,
   side,
+  selectedPath,
   actionsDisabled,
   onSelect,
   onStageAction
@@ -494,6 +515,7 @@ function DirectoryNode({
             collapsedDirectories={collapsedDirectories}
             onToggleDirectory={onToggleDirectory}
             side={side}
+            selectedPath={selectedPath}
             actionsDisabled={actionsDisabled}
             onSelect={onSelect}
             onStageAction={onStageAction}

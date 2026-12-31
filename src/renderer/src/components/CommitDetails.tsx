@@ -13,6 +13,8 @@ interface CommitDetailsProps {
   repoRoot: string
   onClose: () => void
   onPreviewFile: (target: FilePreviewTarget) => void
+  /** Path currently open in the diff preview, if it came from this commit. */
+  selectedPath: string | null
 }
 
 type CommitFilesState =
@@ -63,7 +65,8 @@ export function CommitDetails({
   commit,
   repoRoot,
   onClose,
-  onPreviewFile
+  onPreviewFile,
+  selectedPath
 }: CommitDetailsProps): React.JSX.Element {
   const [filesState, setFilesState] = useState<CommitFilesState | null>(null)
   const coAuthors = parseCoAuthors(commit.body)
@@ -175,6 +178,7 @@ export function CommitDetails({
                 <FileChangeRow
                   key={`${change.status}:${change.path}`}
                   change={change}
+                  selected={change.path === selectedPath}
                   onSelect={(selected) =>
                     onPreviewFile({
                       source: { kind: 'commit', hash: commit.hash },

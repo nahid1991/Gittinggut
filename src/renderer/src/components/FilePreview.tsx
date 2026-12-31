@@ -69,9 +69,19 @@ function DiffLine({
   }
 
   const marker = line.kind === 'added' ? '+' : line.kind === 'removed' ? '-' : ' '
+  const content = (
+    <>
+      <span className="file-preview__num file-preview__num--old">{line.oldLine ?? ''}</span>
+      <span className="file-preview__num file-preview__num--new">{line.newLine ?? ''}</span>
+      <span className="file-preview__marker">{marker}</span>
+      <span className="file-preview__code">{line.text || '\u00a0'}</span>
+    </>
+  )
 
   return (
-    <li className={`file-preview__line file-preview__line--${line.kind}`}>
+    <li
+      className={`file-preview__line file-preview__line--${line.kind}${action ? ' file-preview__line--actionable' : ''}`}
+    >
       <span className="file-preview__line-action-slot">
         {action && (
           <button
@@ -90,10 +100,19 @@ function DiffLine({
           </button>
         )}
       </span>
-      <span className="file-preview__num file-preview__num--old">{line.oldLine ?? ''}</span>
-      <span className="file-preview__num file-preview__num--new">{line.newLine ?? ''}</span>
-      <span className="file-preview__marker">{marker}</span>
-      <span className="file-preview__code">{line.text || '\u00a0'}</span>
+      {action ? (
+        <button
+          type="button"
+          className="file-preview__line-main"
+          aria-label={action.ariaLabel}
+          disabled={action.disabled}
+          onClick={action.onClick}
+        >
+          {content}
+        </button>
+      ) : (
+        <span className="file-preview__line-main">{content}</span>
+      )}
     </li>
   )
 }

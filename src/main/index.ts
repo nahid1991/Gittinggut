@@ -32,6 +32,7 @@ import {
   type OpenRepositoryResult,
   type RefreshRepositoryResult,
   type RepositoryRevisionResult,
+  type SoftResetPrompt,
   type StagingAction,
   type StagingResult
 } from '../shared/git'
@@ -228,7 +229,8 @@ async function commitChanges(
 async function checkoutBranch(
   _event: Electron.IpcMainInvokeEvent,
   root: unknown,
-  fullName: unknown
+  fullName: unknown,
+  confirmed: unknown
 ): Promise<CheckoutBranchResult> {
   if (
     typeof root !== 'string' ||
@@ -240,7 +242,16 @@ async function checkoutBranch(
   }
 
   try {
-    return { status: 'ok', repo: await checkoutBranchInRepository(root, fullName) }
+    let prompt: SoftResetPrompt | null = null
+    const repo = await checkoutBranchInRepository(root, fullName, {
+      confirmSoftReset: async (details) => {
+        if (confirmed === true) return true
+        prompt = details
+        return false
+      }
+    })
+    if (prompt !== null) return { status: 'confirmation-required', prompt }
+    return { status: 'ok', repo }
   } catch (error) {
     return repositoryErrorResult(error, 'Could not switch branches.')
   }

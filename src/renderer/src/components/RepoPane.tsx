@@ -5,12 +5,14 @@ import type {
   FilePreviewTarget,
   GitRef,
   RepoSnapshot,
+  SoftResetPrompt,
   StagingAction
 } from '../../../shared/git'
 import { hasWorkingTreeChanges } from '../lib/workingTreeSummary'
 import { CommitDetails } from './CommitDetails'
 import { CommitGraph } from './CommitGraph'
 import { FilePreview } from './FilePreview'
+import { SoftResetPromptBar } from './SoftResetPromptBar'
 import { WorkingTree } from './WorkingTree'
 
 type RightPanelState = { kind: 'working' } | { kind: 'commit'; hash: string }
@@ -22,6 +24,7 @@ interface RepoPaneProps {
   checkingOutBranch: string | null
   stagingAction: StagingAction | null
   committing: boolean
+  softResetPrompt: SoftResetPrompt | null
   rightPanel: RightPanelState | null
   error: string | null
   onOpenAnother: () => void
@@ -29,6 +32,8 @@ interface RepoPaneProps {
   onCheckoutBranch: (gitRef: GitRef) => void
   onStageAction: (action: StagingAction) => void
   onCommitChanges: (message: CommitMessageInput) => Promise<boolean>
+  onConfirmSoftReset: () => void
+  onCancelSoftReset: () => void
   onToggleCommit: (hash: string) => void
   onToggleWorkingChanges: () => void
   onCloseRightPanel: () => void
@@ -42,6 +47,7 @@ export function RepoPane({
   checkingOutBranch,
   stagingAction,
   committing,
+  softResetPrompt,
   rightPanel,
   error,
   onOpenAnother,
@@ -49,6 +55,8 @@ export function RepoPane({
   onCheckoutBranch,
   onStageAction,
   onCommitChanges,
+  onConfirmSoftReset,
+  onCancelSoftReset,
   onToggleCommit,
   onToggleWorkingChanges,
   onCloseRightPanel,
@@ -63,6 +71,7 @@ export function RepoPane({
   const workingChangesOpen = rightPanel?.kind === 'working'
   const hasWorkingChanges = hasWorkingTreeChanges(repo.workingTree)
   const stagingBusy = stagingAction !== null
+  const softResetOpen = softResetPrompt !== null
   const [previewState, setPreviewState] = useState<{
     contextKey: string
     target: FilePreviewTarget
@@ -107,6 +116,8 @@ export function RepoPane({
     clearPreview()
     onStageAction(action)
   }
+  const selectedCommitPath = previewTarget?.source.kind === 'commit' ? previewTarget.path : null
+  const selectedWorkingFile = previewTarget?.source.kind === 'working' ? previewTarget : null
 
   return (
     <div className="app">
@@ -130,7 +141,9 @@ export function RepoPane({
             type="button"
             className="ghost-button"
             onClick={onOpenAnother}
-            disabled={busy || checkingOutBranch !== null || stagingBusy || committing}
+            disabled={
+              busy || checkingOutBranch !== null || stagingBusy || committing || softResetOpen
+            }
             title="Open a different Git repository"
           >
             {busy ? (
@@ -142,6 +155,15 @@ export function RepoPane({
           </button>
         </div>
       </header>
+
+      {softResetPrompt && (
+        <SoftResetPromptBar
+          prompt={softResetPrompt}
+          busy={checkingOutBranch !== null}
+          onConfirm={onConfirmSoftReset}
+          onCancel={onCancelSoftReset}
+        />
+      )}
 
       {error && (
         <div className="error-banner error-banner--inline" role="alert">
@@ -191,7 +213,12 @@ export function RepoPane({
                 repo={repo}
                 checkingOutBranch={checkingOutBranch}
                 branchActionsDisabled={
-                  busy || refreshing || checkingOutBranch !== null || stagingBusy || committing
+                  busy ||
+                  refreshing ||
+                  checkingOutBranch !== null ||
+                  stagingBusy ||
+                  committing ||
+                  softResetOpen
                 }
                 onCheckoutBranch={onCheckoutBranch}
                 selectedCommitHash={selectedCommit?.hash ?? null}
@@ -221,6 +248,7 @@ export function RepoPane({
             repoRoot={repo.root}
             onClose={handleCloseRightPanel}
             onPreviewFile={openPreview}
+            selectedPath={selectedCommitPath}
           />
         )}
 
@@ -236,6 +264,7 @@ export function RepoPane({
           onPreviewFile={openPreview}
           onStageAction={handleStageAction}
           onCommitChanges={onCommitChanges}
+          selectedPreview={selectedWorkingFile}
           hidden={!workingChangesOpen}
         />
       </div>

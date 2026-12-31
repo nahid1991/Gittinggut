@@ -11,6 +11,8 @@ interface FileChangeRowProps {
   change: GitFileChange
   onSelect?: (change: GitFileChange) => void
   action?: FileChangeRowAction
+  /** True while this file's diff is open in the preview pane. */
+  selected?: boolean
   /** Tree-view indentation level, matching the folder rows above it. */
   depth?: number
   /** Tree-view leaves already sit below their folder, so hide the parent path. */
@@ -28,6 +30,7 @@ export function FileChangeRow({
   change,
   onSelect,
   action,
+  selected = false,
   depth,
   nameOnly = false
 }: FileChangeRowProps): React.JSX.Element {
@@ -48,13 +51,18 @@ export function FileChangeRow({
 
   return (
     <li
-      className={`file-change${selectable ? ' file-change--selectable' : ''}`}
+      className={`file-change${selectable ? ' file-change--selectable' : ''}${selected ? ' file-change--selected' : ''}`}
       data-status={change.status}
       title={changeDescription(change)}
       style={style}
     >
       {selectable ? (
-        <button type="button" className="file-change__main" onClick={() => onSelect?.(change)}>
+        <button
+          type="button"
+          className="file-change__main"
+          aria-current={selected ? 'true' : undefined}
+          onClick={() => onSelect?.(change)}
+        >
           {content}
         </button>
       ) : (

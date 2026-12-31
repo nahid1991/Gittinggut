@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -99,6 +99,140 @@ test('a remote branch that already has a local branch switches to the local one'
 
   assert.equal(switched.head.branch, 'feature')
   assert.equal(switched.refs.find((ref) => ref.fullName === 'refs/heads/feature')?.isHead, true)
+})
+
+test('fast-forwards a same-named local branch when origin is ahead', async () => {
+  const remote = newTempDir('kraken-checkout-sync-remote-')
+  git(remote, 'init', '-q', '--bare')
+
+  const dir = newRepo('kraken-checkout-sync-local-')
+  commit(dir, 'readme.md', 'one\n', 'initial')
+  git(dir, 'remote', 'add', 'origin', remote)
+  git(dir, 'push', '-q', '-u', 'origin', 'main')
+  git(dir, 'branch', 'feature')
+  git(dir, 'push', '-q', '-u', 'origin', 'feature')
+  git(dir, 'switch', '-q', 'feature')
+  commit(dir, 'readme.md', 'remote change\n', 'remote change')
+  git(dir, 'push', '-q', 'origin', 'feature')
+  const remoteTip = git(dir, 'rev-parse', 'refs/remotes/origin/feature').trim()
+  git(dir, 'reset', '--hard', 'HEAD~1')
+  git(dir, 'switch', '-q', 'main')
+
+  let confirmations = 0
+  const switched = await checkoutBranch(dir, 'refs/remotes/origin/feature', {
+    confirmSoftReset: async () => {
+      confirmations += 1
+      return false
+    }
+  })
+
+  assert.equal(confirmations, 0)
+  assert.equal(switched.head.branch, 'feature')
+  assert.equal(switched.head.commit, remoteTip)
+  assert.equal(git(dir, 'rev-parse', 'refs/heads/feature').trim(), remoteTip)
+  assert.equal(readFileSync(join(dir, 'readme.md'), 'utf8'), 'remote change\n')
+})
+
+test('asks before soft resetting a local branch that is ahead of origin', async () => {
+  const remote = newTempDir('kraken-checkout-ahead-remote-')
+  git(remote, 'init', '-q', '--bare')
+
+  const dir = newRepo('kraken-checkout-ahead-local-')
+  commit(dir, 'readme.md', 'one\n', 'initial')
+  git(dir, 'remote', 'add', 'origin', remote)
+  git(dir, 'push', '-q', '-u', 'origin', 'main')
+  git(dir, 'branch', 'feature')
+  git(dir, 'switch', '-q', 'feature')
+  git(dir, 'push', '-q', '-u', 'origin', 'feature')
+  commit(dir, 'local-change.txt', 'local change\n', 'local change')
+  const localTip = git(dir, 'rev-parse', 'refs/heads/feature').trim()
+  const remoteTip = git(dir, 'rev-parse', 'refs/remotes/origin/feature').trim()
+
+  let prompt:
+    { localName: string; remoteName: string; localAhead: number; remoteAhead: number } | undefined
+  const declined = await checkoutBranch(dir, 'refs/remotes/origin/feature', {
+    confirmSoftReset: async (details) => {
+      prompt = details
+      return false
+    }
+  })
+
+  assert.ok(prompt)
+  assert.equal(prompt.localName, 'feature')
+  assert.equal(prompt.remoteName, 'origin/feature')
+  assert.equal(prompt.localAhead, 1)
+  assert.equal(prompt.remoteAhead, 0)
+  assert.equal(declined.head.branch, 'feature')
+  assert.equal(git(dir, 'rev-parse', 'refs/heads/feature').trim(), localTip)
+  assert.equal(existsSync(join(dir, 'local-change.txt')), true)
+
+  await assert.rejects(
+    checkoutBranch(dir, 'refs/remotes/origin/feature'),
+    /confirmation before soft resetting/i
+  )
+  assert.equal(git(dir, 'rev-parse', 'refs/heads/feature').trim(), localTip)
+
+  let confirmations = 0
+  const switched = await checkoutBranch(dir, 'refs/remotes/origin/feature', {
+    confirmSoftReset: async () => {
+      confirmations += 1
+      return true
+    }
+  })
+
+  assert.equal(confirmations, 1)
+  assert.equal(switched.head.branch, 'feature')
+  assert.equal(switched.head.commit, remoteTip)
+  assert.equal(git(dir, 'rev-parse', 'refs/heads/feature').trim(), remoteTip)
+  assert.equal(readFileSync(join(dir, 'local-change.txt'), 'utf8'), 'local change\n')
+  assert.ok(
+    switched.workingTree.staged.some(
+      (change) => change.path === 'local-change.txt' && change.status === 'added'
+    )
+  )
+})
+
+test('asks before soft resetting when local and origin have diverged', async () => {
+  const remote = newTempDir('kraken-checkout-diverged-remote-')
+  git(remote, 'init', '-q', '--bare')
+
+  const dir = newRepo('kraken-checkout-diverged-local-')
+  commit(dir, 'readme.md', 'one\n', 'initial')
+  git(dir, 'remote', 'add', 'origin', remote)
+  git(dir, 'push', '-q', '-u', 'origin', 'main')
+  git(dir, 'branch', 'feature')
+  git(dir, 'switch', '-q', 'feature')
+  git(dir, 'push', '-q', '-u', 'origin', 'feature')
+  commit(dir, 'remote-change.txt', 'remote change\n', 'remote change')
+  git(dir, 'push', '-q', 'origin', 'feature')
+  const remoteTip = git(dir, 'rev-parse', 'refs/remotes/origin/feature').trim()
+  git(dir, 'reset', '--hard', 'HEAD~1')
+  commit(dir, 'local-change.txt', 'local change\n', 'local change')
+  const localTip = git(dir, 'rev-parse', 'refs/heads/feature').trim()
+  git(dir, 'switch', '-q', 'main')
+
+  let prompt:
+    { localName: string; remoteName: string; localAhead: number; remoteAhead: number } | undefined
+  const declined = await checkoutBranch(dir, 'refs/remotes/origin/feature', {
+    confirmSoftReset: async (details) => {
+      prompt = details
+      return false
+    }
+  })
+
+  assert.ok(prompt)
+  assert.equal(prompt.localAhead, 1)
+  assert.equal(prompt.remoteAhead, 1)
+  assert.equal(declined.head.branch, 'main')
+  assert.equal(git(dir, 'rev-parse', 'refs/heads/feature').trim(), localTip)
+
+  const switched = await checkoutBranch(dir, 'refs/remotes/origin/feature', {
+    confirmSoftReset: async () => true
+  })
+
+  assert.equal(switched.head.branch, 'feature')
+  assert.equal(switched.head.commit, remoteTip)
+  assert.equal(git(dir, 'rev-parse', 'refs/heads/feature').trim(), remoteTip)
 })
 
 test('refuses to switch when local changes would be overwritten, leaving HEAD alone', async () => {

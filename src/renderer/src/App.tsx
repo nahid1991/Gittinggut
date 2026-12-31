@@ -1,10 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CircleAlert, FolderGit2, FolderOpen, LoaderCircle } from 'lucide-react'
-import type { CommitMessageInput, GitRef, RepoSnapshot, StagingAction } from '../../shared/git'
+import type {
+  CommitMessageInput,
+  GitRef,
+  RepoSnapshot,
+  SoftResetPrompt,
+  StagingAction
+} from '../../shared/git'
 import { RepoPane } from './components/RepoPane'
 import { hasWorkingTreeChanges } from './lib/workingTreeSummary'
 
 type RightPanelState = { kind: 'working' } | { kind: 'commit'; hash: string }
+interface PendingSoftReset {
+  gitRef: GitRef
+  prompt: SoftResetPrompt
+}
 
 const LIVE_REFRESH_MS = 1000
 
@@ -28,6 +38,7 @@ export default function App(): React.JSX.Element {
   const [checkingOutBranch, setCheckingOutBranch] = useState<string | null>(null)
   const [stagingAction, setStagingAction] = useState<StagingAction | null>(null)
   const [committing, setCommitting] = useState(false)
+  const [softResetRequest, setSoftResetRequest] = useState<PendingSoftReset | null>(null)
   const [rightPanel, setRightPanel] = useState<RightPanelState | null>(null)
   const snapshotVersionRef = useRef(0)
 
@@ -43,6 +54,7 @@ export default function App(): React.JSX.Element {
         snapshotVersionRef.current += 1
         setRepo(result.repo)
         setRightPanel(null)
+        setSoftResetRequest(null)
       } else if (result.status === 'error') {
         setError(result.message)
       }
@@ -84,14 +96,15 @@ export default function App(): React.JSX.Element {
   }, [repo, refreshing, checkingOutBranch, stagingAction, committing])
 
   const checkoutBranch = useCallback(
-    async (gitRef: GitRef): Promise<void> => {
+    async (gitRef: GitRef, confirmed = false): Promise<void> => {
       if (!repo || checkingOutBranch !== null || stagingAction !== null || committing) return
+      if (softResetRequest !== null && !confirmed) return
       const root = repo.root
       setCheckingOutBranch(gitRef.fullName)
       setError(null)
 
       try {
-        const result = await window.api.checkoutBranch(root, gitRef.fullName)
+        const result = await window.api.checkoutBranch(root, gitRef.fullName, confirmed)
 
         if (result.status === 'ok') {
           // Ignore a late reply if a different repository was opened meanwhile.
@@ -100,16 +113,21 @@ export default function App(): React.JSX.Element {
             current && current.root === result.repo.root ? result.repo : current
           )
           setRightPanel((current) => retainValidPanel(current, result.repo))
+          setSoftResetRequest(null)
+        } else if (result.status === 'confirmation-required') {
+          setSoftResetRequest({ gitRef, prompt: result.prompt })
         } else {
           setError(result.message)
+          setSoftResetRequest(null)
         }
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause))
+        setSoftResetRequest(null)
       } finally {
         setCheckingOutBranch(null)
       }
     },
-    [repo, checkingOutBranch, stagingAction, committing]
+    [repo, checkingOutBranch, stagingAction, committing, softResetRequest]
   )
 
   const changeStaging = useCallback(
@@ -271,6 +289,11 @@ export default function App(): React.JSX.Element {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && softResetRequest !== null && checkingOutBranch === null) {
+        setSoftResetRequest(null)
+        return
+      }
+
       if (event.key === 'Escape' && rightPanel !== null) {
         setRightPanel(null)
         return
@@ -284,7 +307,7 @@ export default function App(): React.JSX.Element {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [openRepository, rightPanel])
+  }, [openRepository, rightPanel, softResetRequest, checkingOutBranch])
 
   if (repo) {
     return (
@@ -295,6 +318,7 @@ export default function App(): React.JSX.Element {
         checkingOutBranch={checkingOutBranch}
         stagingAction={stagingAction}
         committing={committing}
+        softResetPrompt={softResetRequest?.prompt ?? null}
         rightPanel={rightPanel}
         error={error}
         onOpenAnother={() => void openRepository()}
@@ -302,6 +326,12 @@ export default function App(): React.JSX.Element {
         onCheckoutBranch={(gitRef) => void checkoutBranch(gitRef)}
         onStageAction={(action) => void changeStaging(action)}
         onCommitChanges={(message) => createCommit(message)}
+        onConfirmSoftReset={() => {
+          if (softResetRequest) void checkoutBranch(softResetRequest.gitRef, true)
+        }}
+        onCancelSoftReset={() => {
+          if (checkingOutBranch === null) setSoftResetRequest(null)
+        }}
         onToggleCommit={toggleCommit}
         onToggleWorkingChanges={toggleWorkingChanges}
         onCloseRightPanel={closeRightPanel}
