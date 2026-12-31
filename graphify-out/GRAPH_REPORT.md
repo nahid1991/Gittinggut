@@ -1,7 +1,7 @@
 # Graph Report - Gitkraken clone  (2026-12-31)
 
 ## Corpus Check
-- 60 files · ~32,199 words
+- 60 files · ~32,176 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 3)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `27c6665f`
+- Built from commit: `424062b3`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -41,20 +41,20 @@
 6. `RepoPane()` - 15 edges
 7. `scripts` - 15 edges
 8. `StagingAction` - 14 edges
-9. `applyStagingAction()` - 12 edges
-10. `FilePreviewTarget` - 12 edges
+9. `FilePreviewTarget` - 12 edges
+10. `applyStagingAction()` - 12 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `loadPreview()` --calls--> `loadFilePreview()`  [EXTRACTED]
   tests/diff-staging.test.ts → src/main/git.ts
 - `CheckoutBranchOptions` --references--> `SoftResetPrompt`  [EXTRACTED]
   src/main/git.ts → src/shared/git.ts
-- `RepositoryRevisionState` --references--> `GitRef`  [EXTRACTED]
-  src/main/git.ts → src/shared/git.ts
-- `loadFilePreview()` --calls--> `buildNewFilePreview()`  [EXTRACTED]
-  src/main/git.ts → src/main/diff.ts
-- `loadFilePreview()` --calls--> `parseUnifiedDiff()`  [EXTRACTED]
-  src/main/git.ts → src/main/diff.ts
+- `PreviewState` --references--> `FilePreviewResult`  [EXTRACTED]
+  src/renderer/src/components/FilePreview.tsx → src/shared/git.ts
+- `RepoPane()` --calls--> `FilePreview()`  [EXTRACTED]
+  src/renderer/src/components/RepoPane.tsx → src/renderer/src/components/FilePreview.tsx
+- `FileChangeRowProps` --references--> `GitFileChange`  [EXTRACTED]
+  src/renderer/src/components/FileChangeRow.tsx → src/shared/git.ts
 
 ## Import Cycles
 - None detected.

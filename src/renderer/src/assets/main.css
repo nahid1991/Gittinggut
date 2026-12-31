@@ -1498,7 +1498,9 @@ button.commit-refs__more[aria-expanded='true'] {
 .file-section__action:hover:not(:disabled),
 .file-change__action:hover:not(:disabled),
 .file-preview__hunk-action:hover:not(:disabled),
-.file-preview__line-action:hover:not(:disabled) {
+.file-preview__line-action:hover:not(:disabled),
+.file-preview__line:hover .file-preview__line-action:not(:disabled),
+.file-preview__line:focus-within .file-preview__line-action:not(:disabled) {
   border-color: var(--action-color);
   background: color-mix(in srgb, var(--action-color) 24%, transparent);
 }
@@ -2040,11 +2042,6 @@ button.commit-refs__more[aria-expanded='true'] {
   line-height: inherit;
   text-align: left;
   white-space: pre;
-}
-
-.file-preview__line-main:disabled {
-  cursor: default;
-  opacity: 1;
 }
 
 .file-preview__num {

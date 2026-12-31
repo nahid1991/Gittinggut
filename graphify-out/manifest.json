@@ -31,8 +31,8 @@
     "semantic_hash": ""
   },
   "src/main/git.ts": {
-    "mtime": 1798678344.2230964,
-    "seen": 1798680612.080011,
+    "mtime": 1798681168.8203323,
+    "seen": 1798682632.530724,
     "ast_hash": "ab7362fdec87e0d96d0616a9ff74b1ae",
     "semantic_hash": ""
   },
@@ -61,9 +61,9 @@
     "semantic_hash": ""
   },
   "src/renderer/src/assets/main.css": {
-    "mtime": 1798678344.2242732,
-    "seen": 1798680612.080014,
-    "ast_hash": "cd88c469676780872889b93a30e9bd42",
+    "mtime": 1798682508.734843,
+    "seen": 1798682632.530727,
+    "ast_hash": "a1a9369c2e65c2cc204cd81a9b3af9ff",
     "semantic_hash": ""
   },
   "src/renderer/src/components/CommitDetails.tsx": {
@@ -265,9 +265,9 @@
     "semantic_hash": "774b541956b53553ccbe92fbb5678e1e"
   },
   "src/renderer/src/components/FilePreview.tsx": {
-    "mtime": 1798678344.2251382,
-    "seen": 1798680612.080019,
-    "ast_hash": "b94e72f488c1b9a64c555617ebf79c53",
+    "mtime": 1798682508.7283335,
+    "seen": 1798682632.530732,
+    "ast_hash": "17644c0edf5b8edf141963fe42d14c1b",
     "semantic_hash": ""
   },
   "src/renderer/src/lib/coAuthors.ts": {
@@ -349,9 +349,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1798678344.222807,
-    "seen": 1798680612.080042,
-    "ast_hash": "dfbb0e2acfef04ab93b8a8324e21eb77",
+    "mtime": 1798682508.7414832,
+    "seen": 1798682632.530754,
+    "ast_hash": "538602e633e200e39bcd17633fb7a0ce",
     "semantic_hash": ""
   },
   "src/renderer/index.html": {

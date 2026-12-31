@@ -44,7 +44,7 @@ The project is currently at the end of **Phase 3**.
 
 - **Whole file:** Stage File / Unstage File on hover; Stage All Changes / Unstage All Changes in section headers.
 - **Hunk:** Stage Hunk / Unstage Hunk from each diff header.
-- **Line:** Hover an added or removed line to reveal its `+` gutter icon (stage) or `−` gutter icon (unstage); clicking either the icon or the line itself stages or unstages it.
+- **Line:** Hover an added or removed line to reveal its `+` gutter icon (stage) or `−` gutter icon (unstage); clicking the icon stages or unstages that line.
 - Works from both the Path and Tree views of the working tree.
 - Whole-file and bulk actions use literal, validated repository paths; hunk and line actions build a filtered patch and apply it with `git apply --cached --recount`.
 - Stale diff selections are rejected with a fingerprint check before a patch is applied.

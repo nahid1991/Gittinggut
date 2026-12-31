@@ -100,19 +100,7 @@ function DiffLine({
           </button>
         )}
       </span>
-      {action ? (
-        <button
-          type="button"
-          className="file-preview__line-main"
-          aria-label={action.ariaLabel}
-          disabled={action.disabled}
-          onClick={action.onClick}
-        >
-          {content}
-        </button>
-      ) : (
-        <span className="file-preview__line-main">{content}</span>
-      )}
+      <span className="file-preview__line-main">{content}</span>
     </li>
   )
 }
