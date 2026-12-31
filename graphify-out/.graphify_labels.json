@@ -1,7 +1,5 @@
 {
   "0": "package.json",
-  "1": "main/git.ts",
-  "2": "CommitGraph.tsx",
   "3": "electron-builder.yml",
   "4": "WorkingTree.tsx",
   "5": "shared/git.ts",

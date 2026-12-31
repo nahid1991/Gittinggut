@@ -28,7 +28,7 @@ The project is currently at the end of **Phase 3**.
 - Open a repository from a native folder picker; one repository is open at a time.
 - Read all reachable commits and refs with `git`, then render them through a virtualized graph.
 - Lane-based commit graph with branch and tag chips, merge nodes, commit rows, and author avatars.
-- Check out a local or remote branch by double-clicking its chip. A remote branch creates a matching tracking branch when needed; an existing same-name local branch is fast-forwarded when origin is ahead, or soft-reset to origin after confirmation when local has diverged or is ahead.
+- Check out a local or remote branch by double-clicking its chip. A remote branch creates a matching tracking branch when needed. An existing same-name local branch that is ahead, behind, or diverged shows a “Reset local here?” prompt. When the local branch is ahead or diverged, confirming soft-resets it to the remote branch so its changes stay staged; when it is only behind, confirming hard-resets it and discards staged or unstaged changes to tracked files.
 - **Push** the current branch from the top toolbar. A branch with no upstream pushes to the only configured remote and sets that upstream; with several remotes it stays disabled until an upstream is configured.
 - When the remote branch has commits the local branch lacks, a dialog offers a **fast-forward** (only when it is possible; it never creates a merge commit) or a **force push** using `--force-with-lease`, which discards the remote commits.
 - Refresh automatically while a repository is open. Unchanged polls use a cheap SHA-256 revision of HEAD, refs, and the working tree; the full commit history is reloaded only when that revision changes.
@@ -58,7 +58,8 @@ The project is currently at the end of **Phase 3**.
 - Working-tree layout: 33% unstaged, 33% staged, and 34% commit composer, with independently scrolling file lists.
 - Stale-while-refreshing snapshot handling: late poll replies cannot overwrite a newer checkout, stage, or commit.
 - Explicit loading, empty, error, and unavailable states throughout the panes.
-- Soft-reset and push prompts open as modal dialogs over the app instead of taking a row in the layout, so the content below never shifts.
+- Branch-reset and push prompts appear as a title-only strip overlaid on the top bar, covering the repo controls beneath instead of taking a row in the layout, so the content below never shifts.
+- The current-branch chip in the top bar truncates long names with an ellipsis and expands to the full name, overlapping its neighbours, on hover or keyboard focus.
 - Push outcomes appear as dismissible toasts in the bottom-right corner: success and up-to-date notices auto-dismiss, and failures stay a little longer.
 - No AI composer, destructive discard flow, amend UI, or editing in this phase.
 
@@ -168,5 +169,6 @@ These guides walk through the architecture and each phase’s commits in detail:
 - Individual-line staging is unavailable for files without a trailing newline; whole-hunk staging still works.
 - Staging excludes **discard hunk/line**, commit **amend**, and conflict-resolution controls.
 - **Push** is implemented, and a prompt's fast-forward uses `git pull --ff-only`. A diverged branch can only be force-pushed from the prompt; merge commits, rebase, tag pushing, a separate fetch control, and conflict resolution are not implemented.
+- Confirming a reset of a local branch that is only behind is a hard reset: staged or unstaged changes to tracked files are discarded (untracked files are left alone unless they would be overwritten). Ahead or diverged branches are soft-reset instead, which keeps those changes in the index and working tree.
 - The live check is polling, not a filesystem watcher. The initial repository load still reads the complete reachable history.
 - Graphify output under `graphify-out/` is generated tooling documentation and is not imported by the application.

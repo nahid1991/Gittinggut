@@ -14,15 +14,15 @@ import type {
   GitRef,
   PushPrompt,
   RepoSnapshot,
-  SoftResetPrompt,
+  ResetBranchPrompt,
   StagingAction
 } from '../../../shared/git'
 import { hasWorkingTreeChanges } from '../lib/workingTreeSummary'
 import { CommitDetails } from './CommitDetails'
 import { CommitGraph } from './CommitGraph'
 import { FilePreview } from './FilePreview'
-import { PushPromptDialog } from './PushPromptDialog'
-import { SoftResetDialog } from './SoftResetDialog'
+import { PushPromptStrip } from './PushPromptStrip'
+import { ResetLocalPrompt } from './ResetLocalPrompt'
 import { WorkingTree } from './WorkingTree'
 
 type RightPanelState = { kind: 'working' } | { kind: 'commit'; hash: string }
@@ -36,9 +36,8 @@ interface RepoPaneProps {
   committing: boolean
   pushing: boolean
   pulling: boolean
-  softResetPrompt: SoftResetPrompt | null
+  resetPrompt: ResetBranchPrompt | null
   pushPrompt: PushPrompt | null
-  pushPromptError: string | null
   rightPanel: RightPanelState | null
   error: string | null
   onOpenAnother: () => void
@@ -46,8 +45,8 @@ interface RepoPaneProps {
   onCheckoutBranch: (gitRef: GitRef) => void
   onStageAction: (action: StagingAction) => void
   onCommitChanges: (message: CommitMessageInput) => Promise<boolean>
-  onConfirmSoftReset: () => void
-  onCancelSoftReset: () => void
+  onConfirmReset: () => void
+  onCancelReset: () => void
   onPush: () => void
   onFastForward: () => void
   onForcePush: () => void
@@ -67,9 +66,8 @@ export function RepoPane({
   committing,
   pushing,
   pulling,
-  softResetPrompt,
+  resetPrompt,
   pushPrompt,
-  pushPromptError,
   rightPanel,
   error,
   onOpenAnother,
@@ -77,8 +75,8 @@ export function RepoPane({
   onCheckoutBranch,
   onStageAction,
   onCommitChanges,
-  onConfirmSoftReset,
-  onCancelSoftReset,
+  onConfirmReset,
+  onCancelReset,
   onPush,
   onFastForward,
   onForcePush,
@@ -97,7 +95,7 @@ export function RepoPane({
   const workingChangesOpen = rightPanel?.kind === 'working'
   const hasWorkingChanges = hasWorkingTreeChanges(repo.workingTree)
   const stagingBusy = stagingAction !== null
-  const softResetOpen = softResetPrompt !== null
+  const resetPromptOpen = resetPrompt !== null
   const pushBranchName = repo.head.branch
   const pushUpstream = repo.head.upstream
   const soleRemote = repo.remotes.length === 1 ? repo.remotes[0] : null
@@ -120,7 +118,7 @@ export function RepoPane({
     checkingOutBranch !== null ||
     stagingBusy ||
     committing ||
-    softResetOpen ||
+    resetPromptOpen ||
     pushPrompt !== null
   const [previewState, setPreviewState] = useState<{
     contextKey: string
@@ -199,9 +197,15 @@ export function RepoPane({
             </button>
           </div>
           {headLabel && (
-            <span className="repo-bar__head" title="Current HEAD">
-              <GitBranch size={12} aria-hidden="true" />
-              {headLabel}
+            <span className="repo-bar__head" tabIndex={0} aria-label={`Current HEAD: ${headLabel}`}>
+              <span className="repo-bar__head-chip" aria-hidden="true">
+                <GitBranch size={12} aria-hidden="true" />
+                <span className="repo-bar__head-label">{headLabel}</span>
+              </span>
+              <span className="repo-bar__head-popover" aria-hidden="true">
+                <GitBranch size={12} aria-hidden="true" />
+                <span>{headLabel}</span>
+              </span>
             </span>
           )}
           <button
@@ -215,7 +219,7 @@ export function RepoPane({
               checkingOutBranch !== null ||
               stagingBusy ||
               committing ||
-              softResetOpen ||
+              resetPromptOpen ||
               pushPrompt !== null
             }
             title="Open a different Git repository"
@@ -228,6 +232,24 @@ export function RepoPane({
             {busy ? 'Opening…' : 'Open another…'}
           </button>
         </div>
+
+        {resetPrompt ? (
+          <ResetLocalPrompt
+            prompt={resetPrompt}
+            busy={checkingOutBranch !== null}
+            onConfirm={onConfirmReset}
+            onCancel={onCancelReset}
+          />
+        ) : pushPrompt ? (
+          <PushPromptStrip
+            prompt={pushPrompt}
+            pushing={pushing}
+            pulling={pulling}
+            onFastForward={onFastForward}
+            onForcePush={onForcePush}
+            onCancel={onCancelPushPrompt}
+          />
+        ) : null}
       </header>
 
       {error && (
@@ -285,7 +307,7 @@ export function RepoPane({
                   committing ||
                   pushing ||
                   pulling ||
-                  softResetOpen ||
+                  resetPromptOpen ||
                   pushPrompt !== null
                 }
                 onCheckoutBranch={onCheckoutBranch}
@@ -343,27 +365,6 @@ export function RepoPane({
           hidden={!workingChangesOpen}
         />
       </div>
-
-      {softResetPrompt && (
-        <SoftResetDialog
-          prompt={softResetPrompt}
-          busy={checkingOutBranch !== null}
-          onConfirm={onConfirmSoftReset}
-          onCancel={onCancelSoftReset}
-        />
-      )}
-
-      {pushPrompt && (
-        <PushPromptDialog
-          prompt={pushPrompt}
-          pushing={pushing}
-          pulling={pulling}
-          error={pushPromptError}
-          onFastForward={onFastForward}
-          onForcePush={onForcePush}
-          onCancel={onCancelPushPrompt}
-        />
-      )}
     </div>
   )
 }

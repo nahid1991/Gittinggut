@@ -38,7 +38,7 @@ import {
   type PushResult,
   type RefreshRepositoryResult,
   type RepositoryRevisionResult,
-  type SoftResetPrompt,
+  type ResetBranchPrompt,
   type StagingAction,
   type StagingResult
 } from '../shared/git'
@@ -248,9 +248,9 @@ async function checkoutBranch(
   }
 
   try {
-    let prompt: SoftResetPrompt | null = null
+    let prompt: ResetBranchPrompt | null = null
     const repo = await checkoutBranchInRepository(root, fullName, {
-      confirmSoftReset: async (details) => {
+      confirmReset: async (details) => {
         if (confirmed === true) return true
         prompt = details
         return false

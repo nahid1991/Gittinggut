@@ -5,7 +5,7 @@ import type {
   GitRef,
   PushPrompt,
   RepoSnapshot,
-  SoftResetPrompt,
+  ResetBranchPrompt,
   StagingAction
 } from '../../shared/git'
 import { RepoPane } from './components/RepoPane'
@@ -14,9 +14,9 @@ import { useToasts } from './lib/useToasts'
 import { hasWorkingTreeChanges } from './lib/workingTreeSummary'
 
 type RightPanelState = { kind: 'working' } | { kind: 'commit'; hash: string }
-interface PendingSoftReset {
+interface PendingReset {
   gitRef: GitRef
-  prompt: SoftResetPrompt
+  prompt: ResetBranchPrompt
 }
 
 const LIVE_REFRESH_MS = 1000
@@ -44,8 +44,7 @@ export default function App(): React.JSX.Element {
   const [pushing, setPushing] = useState(false)
   const [pulling, setPulling] = useState(false)
   const [pushPrompt, setPushPrompt] = useState<PushPrompt | null>(null)
-  const [pushPromptError, setPushPromptError] = useState<string | null>(null)
-  const [softResetRequest, setSoftResetRequest] = useState<PendingSoftReset | null>(null)
+  const [resetRequest, setResetRequest] = useState<PendingReset | null>(null)
   const [rightPanel, setRightPanel] = useState<RightPanelState | null>(null)
   const snapshotVersionRef = useRef(0)
   const { toasts, notify: notifyToast, dismiss: dismissToast } = useToasts()
@@ -72,9 +71,8 @@ export default function App(): React.JSX.Element {
         snapshotVersionRef.current += 1
         setRepo(result.repo)
         setRightPanel(null)
-        setSoftResetRequest(null)
+        setResetRequest(null)
         setPushPrompt(null)
-        setPushPromptError(null)
       } else if (result.status === 'error') {
         setError(result.message)
       }
@@ -138,7 +136,7 @@ export default function App(): React.JSX.Element {
       ) {
         return
       }
-      if (softResetRequest !== null && !confirmed) return
+      if (resetRequest !== null && !confirmed) return
       const root = repo.root
       setCheckingOutBranch(gitRef.fullName)
       setError(null)
@@ -153,30 +151,21 @@ export default function App(): React.JSX.Element {
             current && current.root === result.repo.root ? result.repo : current
           )
           setRightPanel((current) => retainValidPanel(current, result.repo))
-          setSoftResetRequest(null)
+          setResetRequest(null)
         } else if (result.status === 'confirmation-required') {
-          setSoftResetRequest({ gitRef, prompt: result.prompt })
+          setResetRequest({ gitRef, prompt: result.prompt })
         } else {
           setError(result.message)
-          setSoftResetRequest(null)
+          setResetRequest(null)
         }
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause))
-        setSoftResetRequest(null)
+        setResetRequest(null)
       } finally {
         setCheckingOutBranch(null)
       }
     },
-    [
-      repo,
-      checkingOutBranch,
-      stagingAction,
-      committing,
-      softResetRequest,
-      pushing,
-      pulling,
-      pushPrompt
-    ]
+    [repo, checkingOutBranch, stagingAction, committing, resetRequest, pushing, pulling, pushPrompt]
   )
 
   const changeStaging = useCallback(
@@ -294,7 +283,7 @@ export default function App(): React.JSX.Element {
         committing ||
         pushing ||
         pulling ||
-        softResetRequest !== null ||
+        resetRequest !== null ||
         (!force && pushPrompt !== null)
       ) {
         return
@@ -303,7 +292,6 @@ export default function App(): React.JSX.Element {
       const root = repo.root
       setPushing(true)
       setError(null)
-      setPushPromptError(null)
       // Invalidate a live-refresh probe that started before this action.
       snapshotVersionRef.current += 1
 
@@ -325,7 +313,6 @@ export default function App(): React.JSX.Element {
           )
           setRightPanel((current) => retainValidPanel(current, result.repo))
           setPushPrompt(null)
-          setPushPromptError(null)
           return
         }
 
@@ -337,15 +324,12 @@ export default function App(): React.JSX.Element {
           )
           setRightPanel((current) => retainValidPanel(current, result.repo))
           setPushPrompt(result.prompt)
-          setPushPromptError(null)
           return
         }
 
-        if (force) setPushPromptError(result.message)
         notifyToast('error', result.message)
       } catch (cause) {
         const message = cause instanceof Error ? cause.message : String(cause)
-        if (force) setPushPromptError(message)
         notifyToast('error', message)
       } finally {
         setPushing(false)
@@ -361,7 +345,7 @@ export default function App(): React.JSX.Element {
       pushing,
       pulling,
       pushPrompt,
-      softResetRequest,
+      resetRequest,
       notifyToast
     ]
   )
@@ -383,7 +367,6 @@ export default function App(): React.JSX.Element {
     const root = repo.root
     setPulling(true)
     setError(null)
-    setPushPromptError(null)
     snapshotVersionRef.current += 1
 
     try {
@@ -396,14 +379,11 @@ export default function App(): React.JSX.Element {
         setRepo((current) => (current && current.root === result.repo.root ? result.repo : current))
         setRightPanel((current) => retainValidPanel(current, result.repo))
         setPushPrompt(null)
-        setPushPromptError(null)
         return
       }
-      setPushPromptError(result.message)
       notifyToast('error', result.message)
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause)
-      setPushPromptError(message)
       notifyToast('error', message)
     } finally {
       setPulling(false)
@@ -423,7 +403,6 @@ export default function App(): React.JSX.Element {
   const cancelPushPrompt = useCallback((): void => {
     if (pushing || pulling) return
     setPushPrompt(null)
-    setPushPromptError(null)
   }, [pushing, pulling])
 
   const toggleCommit = useCallback((hash: string): void => {
@@ -520,8 +499,15 @@ export default function App(): React.JSX.Element {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      // An open modal dialog handles Escape through its own `cancel` event.
-      if (event.key === 'Escape' && (softResetRequest !== null || pushPrompt !== null)) return
+      if (event.key === 'Escape' && resetRequest !== null) {
+        if (checkingOutBranch === null) setResetRequest(null)
+        return
+      }
+
+      if (event.key === 'Escape' && pushPrompt !== null) {
+        if (!pushing && !pulling) setPushPrompt(null)
+        return
+      }
 
       if (event.key === 'Escape' && rightPanel !== null) {
         setRightPanel(null)
@@ -536,7 +522,7 @@ export default function App(): React.JSX.Element {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [openRepository, rightPanel, softResetRequest, pushPrompt])
+  }, [openRepository, rightPanel, resetRequest, pushPrompt, checkingOutBranch, pushing, pulling])
 
   if (repo) {
     return (
@@ -550,9 +536,8 @@ export default function App(): React.JSX.Element {
           committing={committing}
           pushing={pushing}
           pulling={pulling}
-          softResetPrompt={softResetRequest?.prompt ?? null}
+          resetPrompt={resetRequest?.prompt ?? null}
           pushPrompt={pushPrompt}
-          pushPromptError={pushPromptError}
           rightPanel={rightPanel}
           error={error}
           onOpenAnother={() => void openRepository()}
@@ -560,11 +545,11 @@ export default function App(): React.JSX.Element {
           onCheckoutBranch={(gitRef) => void checkoutBranch(gitRef)}
           onStageAction={(action) => void changeStaging(action)}
           onCommitChanges={(message) => createCommit(message)}
-          onConfirmSoftReset={() => {
-            if (softResetRequest) void checkoutBranch(softResetRequest.gitRef, true)
+          onConfirmReset={() => {
+            if (resetRequest) void checkoutBranch(resetRequest.gitRef, true)
           }}
-          onCancelSoftReset={() => {
-            if (checkingOutBranch === null) setSoftResetRequest(null)
+          onCancelReset={() => {
+            if (checkingOutBranch === null) setResetRequest(null)
           }}
           onPush={() => void pushCurrentBranch()}
           onFastForward={() => void fastForwardFromPrompt()}

@@ -101,7 +101,7 @@ test('a remote branch that already has a local branch switches to the local one'
   assert.equal(switched.refs.find((ref) => ref.fullName === 'refs/heads/feature')?.isHead, true)
 })
 
-test('fast-forwards a same-named local branch when origin is ahead', async () => {
+test('asks before hard resetting a same-named local branch that is behind origin', async () => {
   const remote = newTempDir('kraken-checkout-sync-remote-')
   git(remote, 'init', '-q', '--bare')
 
@@ -117,16 +117,34 @@ test('fast-forwards a same-named local branch when origin is ahead', async () =>
   const remoteTip = git(dir, 'rev-parse', 'refs/remotes/origin/feature').trim()
   git(dir, 'reset', '--hard', 'HEAD~1')
   git(dir, 'switch', '-q', 'main')
+  const behindTip = git(dir, 'rev-parse', 'refs/heads/feature').trim()
 
-  let confirmations = 0
-  const switched = await checkoutBranch(dir, 'refs/remotes/origin/feature', {
-    confirmSoftReset: async () => {
-      confirmations += 1
+  let prompt:
+    { localName: string; remoteName: string; localAhead: number; remoteAhead: number } | undefined
+  const declined = await checkoutBranch(dir, 'refs/remotes/origin/feature', {
+    confirmReset: async (details) => {
+      prompt = details
       return false
     }
   })
 
-  assert.equal(confirmations, 0)
+  assert.ok(prompt)
+  assert.equal(prompt.localName, 'feature')
+  assert.equal(prompt.remoteName, 'origin/feature')
+  assert.equal(prompt.localAhead, 0)
+  assert.equal(prompt.remoteAhead, 1)
+  assert.equal(declined.head.branch, 'main')
+  assert.equal(git(dir, 'rev-parse', 'refs/heads/feature').trim(), behindTip)
+
+  await assert.rejects(
+    checkoutBranch(dir, 'refs/remotes/origin/feature'),
+    /confirmation before resetting/i
+  )
+
+  const switched = await checkoutBranch(dir, 'refs/remotes/origin/feature', {
+    confirmReset: async () => true
+  })
+
   assert.equal(switched.head.branch, 'feature')
   assert.equal(switched.head.commit, remoteTip)
   assert.equal(git(dir, 'rev-parse', 'refs/heads/feature').trim(), remoteTip)
@@ -151,7 +169,7 @@ test('asks before soft resetting a local branch that is ahead of origin', async 
   let prompt:
     { localName: string; remoteName: string; localAhead: number; remoteAhead: number } | undefined
   const declined = await checkoutBranch(dir, 'refs/remotes/origin/feature', {
-    confirmSoftReset: async (details) => {
+    confirmReset: async (details) => {
       prompt = details
       return false
     }
@@ -168,13 +186,18 @@ test('asks before soft resetting a local branch that is ahead of origin', async 
 
   await assert.rejects(
     checkoutBranch(dir, 'refs/remotes/origin/feature'),
-    /confirmation before soft resetting/i
+    /confirmation before resetting/i
   )
   assert.equal(git(dir, 'rev-parse', 'refs/heads/feature').trim(), localTip)
 
+  // A soft reset keeps the local commit's changes and any staged or unstaged work.
+  writeFileSync(join(dir, 'readme.md'), 'dirty working tree\n')
+  writeFileSync(join(dir, 'staged.txt'), 'staged only\n')
+  git(dir, 'add', 'staged.txt')
+
   let confirmations = 0
   const switched = await checkoutBranch(dir, 'refs/remotes/origin/feature', {
-    confirmSoftReset: async () => {
+    confirmReset: async () => {
       confirmations += 1
       return true
     }
@@ -184,10 +207,23 @@ test('asks before soft resetting a local branch that is ahead of origin', async 
   assert.equal(switched.head.branch, 'feature')
   assert.equal(switched.head.commit, remoteTip)
   assert.equal(git(dir, 'rev-parse', 'refs/heads/feature').trim(), remoteTip)
+  assert.equal(existsSync(join(dir, 'local-change.txt')), true)
   assert.equal(readFileSync(join(dir, 'local-change.txt'), 'utf8'), 'local change\n')
+  assert.equal(existsSync(join(dir, 'staged.txt')), true)
+  assert.equal(readFileSync(join(dir, 'readme.md'), 'utf8'), 'dirty working tree\n')
   assert.ok(
     switched.workingTree.staged.some(
       (change) => change.path === 'local-change.txt' && change.status === 'added'
+    )
+  )
+  assert.ok(
+    switched.workingTree.staged.some(
+      (change) => change.path === 'staged.txt' && change.status === 'added'
+    )
+  )
+  assert.ok(
+    switched.workingTree.unstaged.some(
+      (change) => change.path === 'readme.md' && change.status === 'modified'
     )
   )
 })
@@ -214,7 +250,7 @@ test('asks before soft resetting when local and origin have diverged', async () 
   let prompt:
     { localName: string; remoteName: string; localAhead: number; remoteAhead: number } | undefined
   const declined = await checkoutBranch(dir, 'refs/remotes/origin/feature', {
-    confirmSoftReset: async (details) => {
+    confirmReset: async (details) => {
       prompt = details
       return false
     }
@@ -227,12 +263,23 @@ test('asks before soft resetting when local and origin have diverged', async () 
   assert.equal(git(dir, 'rev-parse', 'refs/heads/feature').trim(), localTip)
 
   const switched = await checkoutBranch(dir, 'refs/remotes/origin/feature', {
-    confirmSoftReset: async () => true
+    confirmReset: async () => true
   })
 
   assert.equal(switched.head.branch, 'feature')
   assert.equal(switched.head.commit, remoteTip)
   assert.equal(git(dir, 'rev-parse', 'refs/heads/feature').trim(), remoteTip)
+  assert.equal(existsSync(join(dir, 'local-change.txt')), true)
+  assert.ok(
+    switched.workingTree.staged.some(
+      (change) => change.path === 'local-change.txt' && change.status === 'added'
+    )
+  )
+  assert.ok(
+    switched.workingTree.staged.some(
+      (change) => change.path === 'remote-change.txt' && change.status === 'deleted'
+    )
+  )
 })
 
 test('refuses to switch when local changes would be overwritten, leaving HEAD alone', async () => {

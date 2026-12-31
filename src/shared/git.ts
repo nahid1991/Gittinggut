@@ -142,8 +142,8 @@ export type CommitChangesResult =
 export type RepositoryRevisionResult =
   { status: 'ok'; revision: string } | { status: 'error'; message: string }
 
-/** Details shown before a local branch is soft-reset to its remote-tracking ref. */
-export interface SoftResetPrompt {
+/** Details shown before an existing local branch is hard-reset to its remote-tracking ref. */
+export interface ResetBranchPrompt {
   localName: string
   remoteName: string
   /** Commits reachable from the local branch but not from the remote branch. */
@@ -154,7 +154,7 @@ export interface SoftResetPrompt {
 
 export type CheckoutBranchResult =
   | { status: 'ok'; repo: RepoSnapshot }
-  | { status: 'confirmation-required'; prompt: SoftResetPrompt }
+  | { status: 'confirmation-required'; prompt: ResetBranchPrompt }
   | { status: 'error'; message: string }
 
 /** Details shown when the remote branch has commits the local branch lacks. */
@@ -292,9 +292,10 @@ export interface RendererApi {
   pull: (root: string) => Promise<PullResult>
   /**
    * Check out a local or remote branch by its full ref name — for example
-   * `refs/heads/main` or `refs/remotes/origin/feature`. A same-name local
-   * branch is fast-forwarded when the remote is ahead, or soft-reset to it
-   * after confirmation when the local branch has moved ahead or diverged.
+   * `refs/heads/main` or `refs/remotes/origin/feature`. A remote branch creates
+   * a local tracking branch when none exists. An existing same-name local
+   * branch that is ahead, behind, or diverged returns `confirmation-required`;
+   * after approval it is switched to and hard-reset to the remote branch.
    * Pass `confirmed` only after the prompt returned by `confirmation-required`
    * has been approved by the user. Returns a fresh snapshot.
    */

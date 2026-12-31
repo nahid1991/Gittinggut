@@ -26,7 +26,7 @@ import type {
   GitWorkingTree,
   PushPrompt,
   RepoSnapshot,
-  SoftResetPrompt,
+  ResetBranchPrompt,
   StagingAction
 } from '../shared/git'
 
@@ -690,10 +690,11 @@ async function localBranchExists(git: SimpleGit, name: string): Promise<boolean>
 
 export interface CheckoutBranchOptions {
   /**
-   * Ask before moving a local branch that has commits the remote does not.
-   * Returning false cancels the checkout without changing repository state.
+   * Ask before hard-resetting an existing local branch that differs from the
+   * chosen remote branch. Returning false cancels the checkout without
+   * changing repository state.
    */
-  confirmSoftReset?: (prompt: SoftResetPrompt) => Promise<boolean>
+  confirmReset?: (prompt: ResetBranchPrompt) => Promise<boolean>
 }
 
 async function compareBranches(
@@ -719,9 +720,10 @@ async function compareBranches(
  * `refs/remotes/...`) and return a fresh snapshot of the repository.
  *
  * A remote branch creates a matching local branch with its upstream set when
- * none exists. An existing local branch is fast-forwarded when its remote is
- * ahead. If the local branch has commits the remote lacks, a soft reset is
- * performed only after `confirmSoftReset` approves it.
+ * none exists. An existing local branch that is ahead, behind, or diverged is
+ * switched to only after `confirmReset` approves it: ahead/diverged branches
+ * are soft-reset so their changes stay staged, and behind branches are
+ * hard-reset to the remote branch.
  */
 export async function checkoutBranch(
   folder: string,
@@ -756,26 +758,31 @@ export async function checkoutBranch(
         const localFullName = `${localPrefix}${localName}`
         const { localAhead, remoteAhead } = await compareBranches(git, localFullName, fullName)
 
-        if (localAhead > 0) {
-          if (!options.confirmSoftReset) {
+        if (localAhead > 0 || remoteAhead > 0) {
+          if (!options.confirmReset) {
             throw new RepositoryError(
-              'This checkout needs confirmation before soft resetting the local branch.'
+              'This checkout needs confirmation before resetting the local branch to the remote branch.'
             )
           }
-          const confirmed = await options.confirmSoftReset({
+          const confirmed = await options.confirmReset({
             localName,
             remoteName: remoteBranch,
             localAhead,
             remoteAhead
           })
           if (!confirmed) return loadRepository(root)
-        }
 
-        await git.raw(['switch', '--no-guess', '--', localName])
-        if (localAhead > 0) {
-          await git.raw(['reset', '--soft', fullName])
-        } else if (remoteAhead > 0) {
-          await git.raw(['merge', '--ff-only', '--no-edit', fullName])
+          await git.raw(['switch', '--no-guess', '--', localName])
+          if (localAhead > 0) {
+            // Local commits are not on the remote yet: keep their content in
+            // the index and working tree so it remains staged.
+            await git.raw(['reset', '--soft', fullName])
+          } else {
+            // The branch is only behind: discard any local tracked changes.
+            await git.raw(['reset', '--hard', fullName])
+          }
+        } else {
+          await git.raw(['switch', '--no-guess', '--', localName])
         }
       } else {
         await git.raw(['switch', '--track', '-c', localName, '--', remoteBranch])

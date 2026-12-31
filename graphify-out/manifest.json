@@ -31,15 +31,15 @@
     "semantic_hash": ""
   },
   "src/main/git.ts": {
-    "mtime": 1798681168.8203323,
-    "seen": 1798682632.530724,
-    "ast_hash": "ab7362fdec87e0d96d0616a9ff74b1ae",
+    "mtime": 1798686591.22862,
+    "seen": 1798686705.205444,
+    "ast_hash": "50ec7918648122262ca8fb6de5397de8",
     "semantic_hash": ""
   },
   "src/main/index.ts": {
-    "mtime": 1798678344.2234037,
-    "seen": 1798680612.080012,
-    "ast_hash": "99d66ddfc5246a9e8f9a4baa0e9efa0a",
+    "mtime": 1798685769.8719687,
+    "seen": 1798686705.205445,
+    "ast_hash": "868eb8005380134751ce97c0b3185afe",
     "semantic_hash": ""
   },
   "src/preload/index.d.ts": {
@@ -49,21 +49,21 @@
     "semantic_hash": "e357d9cd29c56ed7a161a531d92625d2"
   },
   "src/preload/index.ts": {
-    "mtime": 1798678344.2236683,
-    "seen": 1798680612.080013,
-    "ast_hash": "82a2814b98174b58882eae82af02c0cc",
+    "mtime": 1798685120.9636614,
+    "seen": 1798686705.205446,
+    "ast_hash": "6e6a3ef3523fc477de688e8927f9140b",
     "semantic_hash": ""
   },
   "src/renderer/src/App.tsx": {
-    "mtime": 1798678344.223958,
-    "seen": 1798680612.080013,
-    "ast_hash": "a46fe65c9aa7b9c1ba774a1210346e07",
+    "mtime": 1798685825.4145298,
+    "seen": 1798686705.205447,
+    "ast_hash": "c58ad82609579f08f8701ca0641da337",
     "semantic_hash": ""
   },
   "src/renderer/src/assets/main.css": {
-    "mtime": 1798682508.734843,
-    "seen": 1798682632.530727,
-    "ast_hash": "a1a9369c2e65c2cc204cd81a9b3af9ff",
+    "mtime": 1798685804.7508752,
+    "seen": 1798686705.205447,
+    "ast_hash": "7c2ec72531902a2bcb18ce3eefc46f37",
     "semantic_hash": ""
   },
   "src/renderer/src/components/CommitDetails.tsx": {
@@ -109,9 +109,9 @@
     "semantic_hash": "53a6d673192ab85b844aef2aac784aef"
   },
   "src/renderer/src/components/RepoPane.tsx": {
-    "mtime": 1798678344.225363,
-    "seen": 1798680612.080021,
-    "ast_hash": "8c4f16e92a1ef2a7bc84c536c5a86a6f",
+    "mtime": 1798685825.4296,
+    "seen": 1798686705.205455,
+    "ast_hash": "0ffd7a2a6adc6b8f023864b0802b2a4c",
     "semantic_hash": ""
   },
   "src/renderer/src/components/WorkingChangesRow.tsx": {
@@ -187,15 +187,15 @@
     "semantic_hash": "33e2f401ba9e135c52718d3b480407ff"
   },
   "src/shared/git.ts": {
-    "mtime": 1798678344.226513,
-    "seen": 1798680612.080031,
-    "ast_hash": "cc9b7f21e848444edeaf9ab7bd72f534",
+    "mtime": 1798685764.5669277,
+    "seen": 1798686705.205466,
+    "ast_hash": "81c53f1e5b2e18d358ab9bdad4a4db0e",
     "semantic_hash": ""
   },
   "tests/checkout-branch.test.ts": {
-    "mtime": 1798678344.226646,
-    "seen": 1798680612.080031,
-    "ast_hash": "36f8ce2f4945dba2229d3b96d12b1afa",
+    "mtime": 1798686594.3019624,
+    "seen": 1798686705.205467,
+    "ast_hash": "5bb00d1870804a531b4c68c9bddd8d9c",
     "semantic_hash": ""
   },
   "tests/commit-files.test.ts": {
@@ -349,9 +349,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1798682508.7414832,
-    "seen": 1798682632.530754,
-    "ast_hash": "538602e633e200e39bcd17633fb7a0ce",
+    "mtime": 1798686615.09447,
+    "seen": 1798686705.205478,
+    "ast_hash": "d002cf9107a00b5c4872714ae758a9b0",
     "semantic_hash": ""
   },
   "src/renderer/index.html": {
@@ -390,16 +390,46 @@
     "ast_hash": "0f34080528f6e578c11b1ad2d2c082be",
     "semantic_hash": ""
   },
-  "src/renderer/src/components/SoftResetPromptBar.tsx": {
-    "mtime": 1798678344.2255416,
-    "seen": 1798680612.080021,
-    "ast_hash": "38ba12dc3b102e7abf6c75d4d9770ada",
-    "semantic_hash": ""
-  },
   "docs/phase-3-technical-guide.pdf": {
     "mtime": 1798678842.6483195,
     "seen": 1798680612.080044,
     "ast_hash": "84a0b9396615fb77aa2abb3c7516fc7d",
+    "semantic_hash": ""
+  },
+  "src/renderer/src/components/AppDialog.tsx": {
+    "mtime": 1798685795.51812,
+    "seen": 1798686705.205448,
+    "ast_hash": "58a4a11ae3debeff473b1271843548f3",
+    "semantic_hash": ""
+  },
+  "src/renderer/src/components/PushPromptDialog.tsx": {
+    "mtime": 1798685795.5461533,
+    "seen": 1798686705.205454,
+    "ast_hash": "e2c68f86d7eb1985037b25e7326ea69f",
+    "semantic_hash": ""
+  },
+  "src/renderer/src/components/ResetLocalDialog.tsx": {
+    "mtime": 1798686585.120268,
+    "seen": 1798686705.2054558,
+    "ast_hash": "272685e0c80eb068823d2abd1fb13d4e",
+    "semantic_hash": ""
+  },
+  "src/renderer/src/components/ToastStack.tsx": {
+    "mtime": 1798685120.9670908,
+    "seen": 1798686705.2054558,
+    "ast_hash": "596b9dcda298cec07011259184abaf76",
+    "semantic_hash": ""
+  },
+  "src/renderer/src/lib/useToasts.ts": {
+    "mtime": 1798685120.9673367,
+    "seen": 1798686705.2054641,
+    "ast_hash": "3b9c77b95077c6e37af5ae16a094298c",
+    "semantic_hash": ""
+  },
+  "tests/push-branch.test.ts": {
+    "mtime": 1798685120.9679627,
+    "seen": 1798686705.205472,
+    "ast_hash": "a41809305b94c99a68f6094f28e1e962",
     "semantic_hash": ""
   },
   "package-lock.json": {

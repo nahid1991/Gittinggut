@@ -1,5 +1,11 @@
 {
+  "1": "devDependencies",
+  "2": "shared/git.ts",
   "6": "RepoPane.tsx",
   "14": "diff-staging.test.ts",
-  "15": "stage-changes.test.ts"
+  "15": "stage-changes.test.ts",
+  "16": "eslint.config.mjs",
+  "17": "package.json",
+  "18": "dependencies",
+  "19": "electron.vite.config.ts"
 }
