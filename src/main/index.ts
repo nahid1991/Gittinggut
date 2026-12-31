@@ -10,6 +10,8 @@ import {
   loadFilePreview,
   loadRepository,
   loadRepositoryRevision,
+  pullBranch as pullBranchInRepository,
+  pushBranch as pushBranchInRepository,
   RepositoryError
 } from './git'
 import {
@@ -18,6 +20,8 @@ import {
   COMMIT_FILES_CHANNEL,
   FILE_PREVIEW_CHANNEL,
   OPEN_REPOSITORY_CHANNEL,
+  PULL_CHANNEL,
+  PUSH_CHANNEL,
   REFRESH_REPOSITORY_CHANNEL,
   REPOSITORY_REVISION_CHANNEL,
   STAGING_CHANNEL,
@@ -30,6 +34,8 @@ import {
   type GitFileChange,
   type GitFileStatus,
   type OpenRepositoryResult,
+  type PullResult,
+  type PushResult,
   type RefreshRepositoryResult,
   type RepositoryRevisionResult,
   type SoftResetPrompt,
@@ -257,6 +263,47 @@ async function checkoutBranch(
   }
 }
 
+/** Push the current branch, returning a prompt instead when the remote is ahead. */
+async function pushBranch(
+  _event: Electron.IpcMainInvokeEvent,
+  root: unknown,
+  options: unknown
+): Promise<PushResult> {
+  let force = false
+  if (options !== undefined) {
+    if (typeof options !== 'object' || options === null) {
+      return { status: 'error', message: 'Could not push this branch.' }
+    }
+    const value = (options as { force?: unknown }).force
+    if (value !== undefined && typeof value !== 'boolean') {
+      return { status: 'error', message: 'Could not push this branch.' }
+    }
+    force = value === true
+  }
+  if (typeof root !== 'string' || root.length === 0) {
+    return { status: 'error', message: 'Could not push this branch.' }
+  }
+
+  try {
+    return await pushBranchInRepository(root, { force })
+  } catch (error) {
+    return repositoryErrorResult(error, 'Could not push this branch.')
+  }
+}
+
+/** Fast-forward the current branch from its upstream branch. */
+async function pullBranch(_event: Electron.IpcMainInvokeEvent, root: unknown): Promise<PullResult> {
+  if (typeof root !== 'string' || root.length === 0) {
+    return { status: 'error', message: 'Could not fast-forward this branch.' }
+  }
+
+  try {
+    return { status: 'ok', repo: await pullBranchInRepository(root) }
+  } catch (error) {
+    return repositoryErrorResult(error, 'Could not fast-forward this branch.')
+  }
+}
+
 /** Read the files changed by one commit for the commit-details panel. */
 async function commitFiles(
   _event: Electron.IpcMainInvokeEvent,
@@ -351,6 +398,8 @@ app.whenReady().then(() => {
   ipcMain.handle(STAGING_CHANNEL, stageChanges)
   ipcMain.handle(COMMIT_CHANGES_CHANNEL, commitChanges)
   ipcMain.handle(CHECKOUT_BRANCH_CHANNEL, checkoutBranch)
+  ipcMain.handle(PUSH_CHANNEL, pushBranch)
+  ipcMain.handle(PULL_CHANNEL, pullBranch)
   ipcMain.handle(COMMIT_FILES_CHANNEL, commitFiles)
   ipcMain.handle(FILE_PREVIEW_CHANNEL, filePreview)
 

@@ -6,6 +6,8 @@ import {
   COMMIT_FILES_CHANNEL,
   FILE_PREVIEW_CHANNEL,
   OPEN_REPOSITORY_CHANNEL,
+  PULL_CHANNEL,
+  PUSH_CHANNEL,
   REFRESH_REPOSITORY_CHANNEL,
   REPOSITORY_REVISION_CHANNEL,
   STAGING_CHANNEL,
@@ -16,6 +18,8 @@ import {
   type FilePreviewResult,
   type FilePreviewTarget,
   type OpenRepositoryResult,
+  type PullResult,
+  type PushResult,
   type RefreshRepositoryResult,
   type RepositoryRevisionResult,
   type StagingAction,
@@ -34,6 +38,9 @@ const api: RendererApi = {
     ipcRenderer.invoke(STAGING_CHANNEL, root, action),
   commitChanges: (root: string, message: CommitMessageInput): Promise<CommitChangesResult> =>
     ipcRenderer.invoke(COMMIT_CHANGES_CHANNEL, root, message),
+  push: (root: string, options?: { force?: boolean }): Promise<PushResult> =>
+    ipcRenderer.invoke(PUSH_CHANNEL, root, options),
+  pull: (root: string): Promise<PullResult> => ipcRenderer.invoke(PULL_CHANNEL, root),
   checkoutBranch: (
     root: string,
     fullName: string,

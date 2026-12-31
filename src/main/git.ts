@@ -22,7 +22,9 @@ import type {
   GitHead,
   GitRef,
   GitRefKind,
+  GitUpstream,
   GitWorkingTree,
+  PushPrompt,
   RepoSnapshot,
   SoftResetPrompt,
   StagingAction
@@ -74,10 +76,34 @@ async function resolveRepoRoot(folder: string): Promise<string | null> {
   }
 }
 
-export function parseHeadOutput(symbolicRef: string, headCommit: string): GitHead {
+export function parseHeadOutput(
+  symbolicRef: string,
+  headCommit: string,
+  upstream: GitUpstream | null = null
+): GitHead {
   const branch = symbolicRef.trim() || null
   const commit = headCommit.trim() || null
-  return { branch, commit, detached: branch === null && commit !== null }
+  return { branch, commit, detached: branch === null && commit !== null, upstream }
+}
+
+/** Read `branch.<name>.remote` and `branch.<name>.merge` for the current branch. */
+async function readUpstream(git: SimpleGit, branch: string): Promise<GitUpstream | null> {
+  try {
+    const [remote, merge] = await Promise.all([
+      git.raw(['config', '--get', `branch.${branch}.remote`]),
+      git.raw(['config', '--get', `branch.${branch}.merge`])
+    ])
+    const remoteName = remote.trim()
+    const mergeRef = merge.trim()
+    if (!remoteName || remoteName === '.' || !mergeRef) return null
+    const remoteBranch = mergeRef.startsWith('refs/heads/')
+      ? mergeRef.slice('refs/heads/'.length)
+      : mergeRef
+    if (!remoteBranch) return null
+    return { name: `${remoteName}/${remoteBranch}`, remote: remoteName, branch: remoteBranch }
+  } catch {
+    return null
+  }
 }
 
 async function readHead(git: SimpleGit): Promise<GitHead> {
@@ -93,7 +119,9 @@ async function readHead(git: SimpleGit): Promise<GitHead> {
   } catch {
     // Unborn branch (repository without commits): leave the commit empty.
   }
-  return parseHeadOutput(branch, commit)
+  const branchName = branch.trim()
+  const upstream = branchName ? await readUpstream(git, branchName) : null
+  return parseHeadOutput(branch, commit, upstream)
 }
 
 export function isUnbornRepositoryError(error: unknown): boolean {
@@ -218,6 +246,14 @@ async function readRefs(git: SimpleGit): Promise<GitRef[]> {
   return parseRefsOutput(output)
 }
 
+async function readRemotes(git: SimpleGit): Promise<string[]> {
+  const output = await git.raw(['remote'])
+  return output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
 /** Porcelain index/worktree codes that describe an unmerged (conflicted) path. */
 const CONFLICT_CODES = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'])
 
@@ -303,6 +339,7 @@ interface RepositoryRevisionState {
   head: GitHead
   refs: GitRef[]
   workingTree: GitWorkingTree
+  remotes: string[]
 }
 
 /**
@@ -315,12 +352,13 @@ function repositoryRevision(state: RepositoryRevisionState): string {
 }
 
 async function readRepositoryRevision(git: SimpleGit): Promise<RepositoryRevisionState> {
-  const [head, refs, workingTree] = await Promise.all([
+  const [head, refs, workingTree, remotes] = await Promise.all([
     readHead(git),
     readRefs(git),
-    readWorkingTree(git)
+    readWorkingTree(git),
+    readRemotes(git)
   ])
-  return { head, refs, workingTree }
+  return { head, refs, workingTree, remotes }
 }
 
 /**
@@ -758,6 +796,141 @@ export async function checkoutBranch(
   return loadRepository(root)
 }
 
+export type PushBranchOutcome =
+  | { status: 'ok'; repo: RepoSnapshot; pushed: boolean }
+  | { status: 'confirmation-required'; prompt: PushPrompt; repo: RepoSnapshot }
+
+function gitErrorDetail(error: unknown, fallback: string): string {
+  return (
+    (error instanceof Error ? error.message : String(error))
+      .split('\n')
+      .map((line) => line.trim().replace(/^error:\s*/i, ''))
+      .filter(Boolean)
+      .join(' ') || fallback
+  )
+}
+
+/**
+ * Push the current branch to its upstream branch. The remote is fetched first
+ * so a branch that has moved ahead is reported instead of rejected. When the
+ * remote has commits the local branch lacks, nothing is pushed and the result
+ * carries the ahead/behind counts; `options.force` then pushes the local
+ * branch over the remote branch with `--force-with-lease`.
+ */
+export async function pushBranch(
+  folder: string,
+  options: { force?: boolean } = {}
+): Promise<PushBranchOutcome> {
+  const root = await resolveRepoRoot(folder)
+  if (!root) {
+    throw new RepositoryError(
+      "That folder isn't inside a Git working tree. Choose a folder that belongs to a Git repository."
+    )
+  }
+
+  const git = gitFor(root)
+  const force = options.force === true
+
+  try {
+    const head = await readHead(git)
+    if (!head.branch) throw new RepositoryError('Check out a local branch before pushing.')
+    if (!head.commit) throw new RepositoryError('There are no commits to push yet.')
+
+    const upstream = head.upstream
+    if (!upstream) {
+      if (force) throw new RepositoryError('This branch has no upstream to force push to.')
+      const remotes = await readRemotes(git)
+      if (remotes.length === 0) {
+        throw new RepositoryError('This repository has no remote to push to.')
+      }
+      if (remotes.length > 1) {
+        throw new RepositoryError(
+          `“${head.branch}” has no upstream branch. Set one before pushing.`
+        )
+      }
+      await git.raw(['push', '--set-upstream', remotes[0], head.branch])
+    } else {
+      await git.raw(['fetch', upstream.remote, upstream.branch])
+      const { localAhead, remoteAhead } = await compareBranches(
+        git,
+        `refs/heads/${head.branch}`,
+        `refs/remotes/${upstream.remote}/${upstream.branch}`
+      )
+
+      if (remoteAhead > 0 && !force) {
+        return {
+          status: 'confirmation-required',
+          prompt: {
+            branch: head.branch,
+            remote: upstream.remote,
+            remoteBranch: upstream.branch,
+            upstreamName: upstream.name,
+            localAhead,
+            remoteAhead,
+            canFastForward: localAhead === 0
+          },
+          repo: await loadRepository(root)
+        }
+      }
+
+      if (remoteAhead === 0 && localAhead === 0) {
+        return { status: 'ok', pushed: false, repo: await loadRepository(root) }
+      }
+
+      const refspec = `${head.branch}:${upstream.branch}`
+      await git.raw(
+        force && remoteAhead > 0
+          ? ['push', '--force-with-lease', upstream.remote, refspec]
+          : ['push', upstream.remote, refspec]
+      )
+    }
+  } catch (error) {
+    if (error instanceof RepositoryError) throw error
+    const detail = gitErrorDetail(error, 'Could not push this branch.')
+    if (/non-fast-forward|fetch first|\[rejected\]/i.test(detail)) {
+      throw new RepositoryError(
+        'Push rejected: the remote has commits you do not have. Pull or fetch first, or choose Force push.'
+      )
+    }
+    throw new RepositoryError(detail)
+  }
+
+  return { status: 'ok', pushed: true, repo: await loadRepository(root) }
+}
+
+/**
+ * Fast-forward the current branch to its upstream branch. This never creates
+ * a merge commit: a diverged branch is rejected with a RepositoryError.
+ */
+export async function pullBranch(folder: string): Promise<RepoSnapshot> {
+  const root = await resolveRepoRoot(folder)
+  if (!root) {
+    throw new RepositoryError(
+      "That folder isn't inside a Git working tree. Choose a folder that belongs to a Git repository."
+    )
+  }
+
+  const git = gitFor(root)
+  try {
+    const head = await readHead(git)
+    if (!head.branch || !head.upstream) {
+      throw new RepositoryError('This branch has no upstream branch to fast-forward to.')
+    }
+    await git.raw(['pull', '--ff-only', head.upstream.remote, head.upstream.branch])
+  } catch (error) {
+    if (error instanceof RepositoryError) throw error
+    const detail = gitErrorDetail(error, 'Could not fast-forward this branch.')
+    if (/not possible to fast-forward/i.test(detail)) {
+      throw new RepositoryError(
+        'The local and remote branches have diverged, so a fast-forward is not possible.'
+      )
+    }
+    throw new RepositoryError(detail)
+  }
+
+  return loadRepository(root)
+}
+
 /**
  * Validate that `folder` is inside a Git working tree and read everything the
  * repository panes need: commits, refs, HEAD and the working-tree change lists.
@@ -774,21 +947,23 @@ export async function loadRepository(folder: string): Promise<RepoSnapshot> {
   const git = gitFor(root)
 
   try {
-    const [head, commits, refs, workingTree] = await Promise.all([
+    const [head, commits, refs, workingTree, remotes] = await Promise.all([
       readHead(git),
       readCommits(git),
       readRefs(git),
-      readWorkingTree(git)
+      readWorkingTree(git),
+      readRemotes(git)
     ])
 
     return {
       root,
       name: basename(root),
-      revision: repositoryRevision({ head, refs, workingTree }),
+      revision: repositoryRevision({ head, refs, workingTree, remotes }),
       head,
       commits,
       refs,
-      workingTree
+      workingTree,
+      remotes
     }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)

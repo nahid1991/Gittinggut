@@ -85,7 +85,7 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  height: 42px;
+  height: 56px;
   padding: 0 14px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-elevated);
@@ -124,6 +124,47 @@ button:disabled {
   flex: none;
   align-items: center;
   gap: 10px;
+}
+
+.repo-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 10px;
+  border-right: 1px solid var(--border);
+}
+
+.repo-tool {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 52px;
+  height: 48px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.repo-tool:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+.repo-tool__label {
+  line-height: 1;
+}
+
+.repo-tool svg {
+  flex: none;
 }
 
 .repo-bar__head {
@@ -297,79 +338,220 @@ button:disabled {
 }
 
 /* ------------------------------------------------------------------ */
-/* In-app soft-reset confirmation                                      */
+/* Modal dialogs (soft reset confirmation, push conflict prompt)       */
 /* ------------------------------------------------------------------ */
 
-.soft-reset-prompt {
+.app-dialog {
+  width: min(540px, calc(100vw - 32px));
+  max-width: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  color: var(--text);
+}
+
+.app-dialog::backdrop {
+  background: rgba(8, 10, 14, 0.62);
+  backdrop-filter: blur(2px);
+}
+
+.app-dialog__content {
   display: flex;
-  flex: none;
-  align-items: center;
-  gap: 16px;
-  padding: 9px 14px;
-  border-bottom: 1px solid #3f5a70;
-  background: linear-gradient(90deg, #2d4050 0%, #293b4c 100%);
-  color: #e6eef6;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
 }
 
-.soft-reset-prompt__copy {
-  flex: 1;
-  min-width: 0;
-}
-
-.soft-reset-prompt__title {
+.app-dialog__title {
   display: block;
-  color: #f1f6fb;
-  font-size: 12.5px;
+  color: var(--text);
+  font-size: 13.5px;
   font-weight: 650;
   line-height: 1.35;
 }
 
-.soft-reset-prompt__detail {
-  margin: 2px 0 0;
-  color: #b9c9d8;
-  font-size: 11px;
-  line-height: 1.4;
+.app-dialog__detail {
+  margin: 4px 0 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
-.soft-reset-prompt__actions {
+.app-dialog__error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(229, 83, 75, 0.35);
+  border-radius: 5px;
+  background: rgba(229, 83, 75, 0.1);
+  color: #f6c2bd;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.app-dialog__actions {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 7px;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
-.soft-reset-prompt__cancel,
-.soft-reset-prompt__confirm {
-  height: 27px;
-  padding: 0 10px;
-  border: 1px solid;
-  border-radius: 4px;
-  font-size: 11.5px;
-  font-weight: 650;
+.app-dialog__button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 
-.soft-reset-prompt__cancel {
-  border-color: #52687c;
-  background: rgba(0, 0, 0, 0.14);
-  color: #dbe7f2;
+.app-dialog__button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
 }
 
-.soft-reset-prompt__cancel:hover:not(:disabled) {
-  border-color: #7891a8;
-  background: rgba(0, 0, 0, 0.24);
-}
-
-.soft-reset-prompt__confirm {
+.app-dialog__button--primary {
   border-color: #58b98d;
   background: #2f7054;
   color: #f1fff8;
 }
 
-.soft-reset-prompt__confirm:hover:not(:disabled) {
+.app-dialog__button--primary:hover:not(:disabled) {
   border-color: #75d4a8;
   background: #388264;
+  color: #f1fff8;
+}
+
+.app-dialog__button--danger {
+  border-color: rgba(229, 83, 75, 0.7);
+  background: rgba(229, 83, 75, 0.16);
+  color: #f6c2bd;
+}
+
+.app-dialog__button--danger:hover:not(:disabled) {
+  border-color: rgba(229, 83, 75, 0.9);
+  background: rgba(229, 83, 75, 0.26);
+  color: #ffd9d6;
+}
+
+/* ------------------------------------------------------------------ */
+/* Toast notifications                                                 */
+/* ------------------------------------------------------------------ */
+
+.toast-stack {
+  position: fixed;
+  inset: auto 18px 18px auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  width: auto;
+  height: auto;
+  margin: 0;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.toast-stack:not(:popover-open) {
+  display: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: max-content;
+  max-width: 100%;
+  padding: 10px 10px 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: #1c1f26;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: auto;
+  animation: toast-in 0.18s ease-out;
+}
+
+.toast > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.toast--success {
+  border-color: rgba(69, 201, 140, 0.45);
+  background: #17231e;
+  color: #c8f2dc;
+}
+
+.toast--success > svg {
+  color: #45c98c;
+}
+
+.toast--error {
+  border-color: rgba(229, 83, 75, 0.5);
+  background: #2a1b1c;
+  color: #f6c2bd;
+}
+
+.toast--error > svg {
+  color: #e5534b;
+}
+
+.toast__message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toast__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: inherit;
+  opacity: 0.65;
+}
+
+.toast__close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  opacity: 1;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
 }
 
 /* ------------------------------------------------------------------ */

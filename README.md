@@ -7,7 +7,7 @@
 [![Electron](https://img.shields.io/badge/Electron-44-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Tests](https://img.shields.io/badge/tests-67%20passing-2f855a)](#development-checks)
+[![Tests](https://img.shields.io/badge/tests-75%20passing-2f855a)](#development-checks)
 
 [Overview](#overview) · [Features](#features) · [Getting started](#getting-started) · [Project structure](#project-structure) · [Technical guides](#technical-guides)
 
@@ -29,6 +29,8 @@ The project is currently at the end of **Phase 3**.
 - Read all reachable commits and refs with `git`, then render them through a virtualized graph.
 - Lane-based commit graph with branch and tag chips, merge nodes, commit rows, and author avatars.
 - Check out a local or remote branch by double-clicking its chip. A remote branch creates a matching tracking branch when needed; an existing same-name local branch is fast-forwarded when origin is ahead, or soft-reset to origin after confirmation when local has diverged or is ahead.
+- **Push** the current branch from the top toolbar. A branch with no upstream pushes to the only configured remote and sets that upstream; with several remotes it stays disabled until an upstream is configured.
+- When the remote branch has commits the local branch lacks, a dialog offers a **fast-forward** (only when it is possible; it never creates a merge commit) or a **force push** using `--force-with-lease`, which discards the remote commits.
 - Refresh automatically while a repository is open. Unchanged polls use a cheap SHA-256 revision of HEAD, refs, and the working tree; the full commit history is reloaded only when that revision changes.
 
 ### Commit details and file diffs
@@ -56,6 +58,8 @@ The project is currently at the end of **Phase 3**.
 - Working-tree layout: 33% unstaged, 33% staged, and 34% commit composer, with independently scrolling file lists.
 - Stale-while-refreshing snapshot handling: late poll replies cannot overwrite a newer checkout, stage, or commit.
 - Explicit loading, empty, error, and unavailable states throughout the panes.
+- Soft-reset and push prompts open as modal dialogs over the app instead of taking a row in the layout, so the content below never shifts.
+- Push outcomes appear as dismissible toasts in the bottom-right corner: success and up-to-date notices auto-dismiss, and failures stay a little longer.
 - No AI composer, destructive discard flow, amend UI, or editing in this phase.
 
 ## Getting started
@@ -96,7 +100,7 @@ npm run dev
 | `npm run build:win`   | Build a Windows package with electron-builder               |
 | `npm run build:mac`   | Build a macOS package with electron-builder                 |
 | `npm run build:linux` | Build a Linux package with electron-builder                 |
-| `npm test`            | Run the Node test suite (67 tests)                          |
+| `npm test`            | Run the Node test suite (75 tests)                          |
 | `npm run typecheck`   | Typecheck the node and web TypeScript projects              |
 | `npm run lint`        | Run ESLint with the project’s Prettier rules                |
 | `npm run format`      | Format the repository with Prettier                         |
@@ -163,6 +167,6 @@ These guides walk through the architecture and each phase’s commits in detail:
 - Hunk and line staging currently applies only to **modified tracked text files**. Untracked, added, deleted, renamed/copied, conflicted, binary, and format-only files remain file-level-only or read-only.
 - Individual-line staging is unavailable for files without a trailing newline; whole-hunk staging still works.
 - Staging excludes **discard hunk/line**, commit **amend**, and conflict-resolution controls.
-- Remote operations such as **fetch, pull, push, merge, and rebase** are not implemented.
+- **Push** is implemented, and a prompt's fast-forward uses `git pull --ff-only`. A diverged branch can only be force-pushed from the prompt; merge commits, rebase, tag pushing, a separate fetch control, and conflict resolution are not implemented.
 - The live check is polling, not a filesystem watcher. The initial repository load still reads the complete reachable history.
 - Graphify output under `graphify-out/` is generated tooling documentation and is not imported by the application.

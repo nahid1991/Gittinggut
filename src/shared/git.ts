@@ -34,6 +34,18 @@ export interface GitHead {
   /** Commit HEAD points at; null for an unborn branch (empty repository). */
   commit: string | null
   detached: boolean
+  /** Configured upstream branch of the current branch, when there is one. */
+  upstream: GitUpstream | null
+}
+
+/** The branch an upstream local branch pushes to and pulls from. */
+export interface GitUpstream {
+  /** Short remote-tracking ref name, e.g. `origin/main`. */
+  name: string
+  /** Remote name, e.g. `origin`. */
+  remote: string
+  /** Branch name on the remote, e.g. `main`. */
+  branch: string
 }
 
 /**
@@ -82,6 +94,8 @@ export interface RepoSnapshot {
   refs: GitRef[]
   /** Staged and unstaged file changes, read from `git status`. */
   workingTree: GitWorkingTree
+  /** Names of the configured remotes, e.g. `['origin']`. */
+  remotes: string[]
 }
 
 export type OpenRepositoryResult =
@@ -142,6 +156,36 @@ export type CheckoutBranchResult =
   | { status: 'ok'; repo: RepoSnapshot }
   | { status: 'confirmation-required'; prompt: SoftResetPrompt }
   | { status: 'error'; message: string }
+
+/** Details shown when the remote branch has commits the local branch lacks. */
+export interface PushPrompt {
+  /** Local branch being pushed, e.g. `main`. */
+  branch: string
+  /** Remote name, e.g. `origin`. */
+  remote: string
+  /** Branch name on the remote, e.g. `main`. */
+  remoteBranch: string
+  /** Remote-tracking ref, e.g. `origin/main`. */
+  upstreamName: string
+  /** Commits reachable from the local branch but not from the remote branch. */
+  localAhead: number
+  /** Commits reachable from the remote branch but not from the local branch. */
+  remoteAhead: number
+  /** True when the local branch has no commits the remote lacks. */
+  canFastForward: boolean
+}
+
+export type PushResult =
+  | {
+      status: 'ok'
+      repo: RepoSnapshot
+      /** False when the branch was already up to date and nothing was sent. */
+      pushed: boolean
+    }
+  | { status: 'confirmation-required'; prompt: PushPrompt; repo: RepoSnapshot }
+  | { status: 'error'; message: string }
+
+export type PullResult = { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
 
 export type CommitFilesResult =
   { status: 'ok'; files: GitFileChange[] } | { status: 'error'; message: string }
@@ -209,6 +253,8 @@ export const REPOSITORY_REVISION_CHANNEL = 'repo:revision'
 export const STAGING_CHANNEL = 'repo:staging'
 export const COMMIT_CHANGES_CHANNEL = 'repo:commit-changes'
 export const CHECKOUT_BRANCH_CHANNEL = 'branch:checkout'
+export const PUSH_CHANNEL = 'repo:push'
+export const PULL_CHANNEL = 'repo:pull'
 export const COMMIT_FILES_CHANNEL = 'repo:commit-files'
 export const FILE_PREVIEW_CHANNEL = 'repo:file-preview'
 
@@ -232,6 +278,18 @@ export interface RendererApi {
    * description. Returns the repository after the new commit exists.
    */
   commitChanges: (root: string, message: CommitMessageInput) => Promise<CommitChangesResult>
+  /**
+   * Push the current branch to its upstream branch. When the remote branch
+   * has commits the local branch lacks, nothing is pushed and the result is
+   * `confirmation-required` with the ahead/behind counts. Pass `force: true`
+   * only after the user has chosen to overwrite the remote branch.
+   */
+  push: (root: string, options?: { force?: boolean }) => Promise<PushResult>
+  /**
+   * Fast-forward the current branch to its upstream branch. Never creates a
+   * merge commit; a diverged branch is rejected with an error message.
+   */
+  pull: (root: string) => Promise<PullResult>
   /**
    * Check out a local or remote branch by its full ref name — for example
    * `refs/heads/main` or `refs/remotes/origin/feature`. A same-name local
