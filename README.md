@@ -7,7 +7,7 @@
 [![Electron](https://img.shields.io/badge/Electron-44-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Tests](https://img.shields.io/badge/tests-64%20passing-2f855a)](#development-checks)
+[![Tests](https://img.shields.io/badge/tests-67%20passing-2f855a)](#development-checks)
 
 [Overview](#overview) · [Features](#features) · [Getting started](#getting-started) · [Project structure](#project-structure) · [Technical guides](#technical-guides)
 
@@ -28,7 +28,7 @@ The project is currently at the end of **Phase 3**.
 - Open a repository from a native folder picker; one repository is open at a time.
 - Read all reachable commits and refs with `git`, then render them through a virtualized graph.
 - Lane-based commit graph with branch and tag chips, merge nodes, commit rows, and author avatars.
-- Check out a local or remote branch by double-clicking its chip; remote branches create a local tracking branch when needed.
+- Check out a local or remote branch by double-clicking its chip. A remote branch creates a matching tracking branch when needed; an existing same-name local branch is fast-forwarded when origin is ahead, or soft-reset to origin after confirmation when local has diverged or is ahead.
 - Refresh automatically while a repository is open. Unchanged polls use a cheap SHA-256 revision of HEAD, refs, and the working tree; the full commit history is reloaded only when that revision changes.
 
 ### Commit details and file diffs
@@ -36,6 +36,7 @@ The project is currently at the end of **Phase 3**.
 - Expand a commit to view its subject, message body, author, committer, co-authors, and date information.
 - List the files changed by a commit relative to its first parent.
 - Open a read-only unified diff for changed files from a commit, the staged index, or the unstaged working tree.
+- Keep the originating file row highlighted while its diff preview is open, in both the working-tree and commit file lists.
 - Show old/new line numbers, additions/removals, and explicit unavailable states for binary, format-only, oversized, and conflicted files.
 - Detect content limits and binary data before rendering; previews are capped at 512 kB per side and 4,000 rendered lines.
 
@@ -43,7 +44,7 @@ The project is currently at the end of **Phase 3**.
 
 - **Whole file:** Stage File / Unstage File on hover; Stage All Changes / Unstage All Changes in section headers.
 - **Hunk:** Stage Hunk / Unstage Hunk from each diff header.
-- **Line:** A `+` gutter icon (stage) or `−` gutter icon (unstage) with an accessible “Stage this line” / “Unstage this line” tooltip.
+- **Line:** Hover an added or removed line to reveal its `+` gutter icon (stage) or `−` gutter icon (unstage); clicking either the icon or the line itself stages or unstages it.
 - Works from both the Path and Tree views of the working tree.
 - Whole-file and bulk actions use literal, validated repository paths; hunk and line actions build a filtered patch and apply it with `git apply --cached --recount`.
 - Stale diff selections are rejected with a fingerprint check before a patch is applied.
@@ -82,7 +83,7 @@ npm run dev
 1. Select **Open repository** and choose any folder inside a Git working tree.
 2. Click the **// WIP** row above the history to open the working-tree pane.
 3. Click a changed file to open its diff.
-4. Stage or unstage from the row, hunk header, or changed-line gutter.
+4. Stage or unstage from the row, the hunk header, or a changed line’s gutter or clickable body.
 5. Enter a commit summary, optionally add a description, and submit **Commit Staged Changes**.
 
 ## Scripts
@@ -95,7 +96,7 @@ npm run dev
 | `npm run build:win`   | Build a Windows package with electron-builder               |
 | `npm run build:mac`   | Build a macOS package with electron-builder                 |
 | `npm run build:linux` | Build a Linux package with electron-builder                 |
-| `npm test`            | Run the Node test suite (64 tests)                          |
+| `npm test`            | Run the Node test suite (67 tests)                          |
 | `npm run typecheck`   | Typecheck the node and web TypeScript projects              |
 | `npm run lint`        | Run ESLint with the project’s Prettier rules                |
 | `npm run format`      | Format the repository with Prettier                         |

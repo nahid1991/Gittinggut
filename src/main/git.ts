@@ -24,6 +24,7 @@ import type {
   GitRefKind,
   GitWorkingTree,
   RepoSnapshot,
+  SoftResetPrompt,
   StagingAction
 } from '../shared/git'
 
@@ -649,14 +650,46 @@ async function localBranchExists(git: SimpleGit, name: string): Promise<boolean>
   }
 }
 
+export interface CheckoutBranchOptions {
+  /**
+   * Ask before moving a local branch that has commits the remote does not.
+   * Returning false cancels the checkout without changing repository state.
+   */
+  confirmSoftReset?: (prompt: SoftResetPrompt) => Promise<boolean>
+}
+
+async function compareBranches(
+  git: SimpleGit,
+  localFullName: string,
+  remoteFullName: string
+): Promise<{ localAhead: number; remoteAhead: number }> {
+  const output = await git.raw([
+    'rev-list',
+    '--left-right',
+    '--count',
+    `${localFullName}...${remoteFullName}`
+  ])
+  const [localAhead, remoteAhead] = output.trim().split(/\s+/).map(Number)
+  if (!Number.isFinite(localAhead) || !Number.isFinite(remoteAhead)) {
+    throw new RepositoryError('Could not compare the local and remote branches.')
+  }
+  return { localAhead, remoteAhead }
+}
+
 /**
  * Check out the branch named by `fullName` (`refs/heads/...` or
  * `refs/remotes/...`) and return a fresh snapshot of the repository.
  *
- * A remote branch switches to the matching local branch when it exists;
- * otherwise it creates that local branch with its upstream set.
+ * A remote branch creates a matching local branch with its upstream set when
+ * none exists. An existing local branch is fast-forwarded when its remote is
+ * ahead. If the local branch has commits the remote lacks, a soft reset is
+ * performed only after `confirmSoftReset` approves it.
  */
-export async function checkoutBranch(folder: string, fullName: string): Promise<RepoSnapshot> {
+export async function checkoutBranch(
+  folder: string,
+  fullName: string,
+  options: CheckoutBranchOptions = {}
+): Promise<RepoSnapshot> {
   const root = await resolveRepoRoot(folder)
   if (!root) {
     throw new RepositoryError(
@@ -682,7 +715,30 @@ export async function checkoutBranch(folder: string, fullName: string): Promise<
 
       const localName = remoteBranch.slice(separator + 1)
       if (await localBranchExists(git, localName)) {
+        const localFullName = `${localPrefix}${localName}`
+        const { localAhead, remoteAhead } = await compareBranches(git, localFullName, fullName)
+
+        if (localAhead > 0) {
+          if (!options.confirmSoftReset) {
+            throw new RepositoryError(
+              'This checkout needs confirmation before soft resetting the local branch.'
+            )
+          }
+          const confirmed = await options.confirmSoftReset({
+            localName,
+            remoteName: remoteBranch,
+            localAhead,
+            remoteAhead
+          })
+          if (!confirmed) return loadRepository(root)
+        }
+
         await git.raw(['switch', '--no-guess', '--', localName])
+        if (localAhead > 0) {
+          await git.raw(['reset', '--soft', fullName])
+        } else if (remoteAhead > 0) {
+          await git.raw(['merge', '--ff-only', '--no-edit', fullName])
+        }
       } else {
         await git.raw(['switch', '--track', '-c', localName, '--', remoteBranch])
       }

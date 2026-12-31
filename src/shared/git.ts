@@ -128,8 +128,20 @@ export type CommitChangesResult =
 export type RepositoryRevisionResult =
   { status: 'ok'; revision: string } | { status: 'error'; message: string }
 
+/** Details shown before a local branch is soft-reset to its remote-tracking ref. */
+export interface SoftResetPrompt {
+  localName: string
+  remoteName: string
+  /** Commits reachable from the local branch but not from the remote branch. */
+  localAhead: number
+  /** Commits reachable from the remote branch but not from the local branch. */
+  remoteAhead: number
+}
+
 export type CheckoutBranchResult =
-  { status: 'ok'; repo: RepoSnapshot } | { status: 'error'; message: string }
+  | { status: 'ok'; repo: RepoSnapshot }
+  | { status: 'confirmation-required'; prompt: SoftResetPrompt }
+  | { status: 'error'; message: string }
 
 export type CommitFilesResult =
   { status: 'ok'; files: GitFileChange[] } | { status: 'error'; message: string }
@@ -222,9 +234,17 @@ export interface RendererApi {
   commitChanges: (root: string, message: CommitMessageInput) => Promise<CommitChangesResult>
   /**
    * Check out a local or remote branch by its full ref name — for example
-   * `refs/heads/main` or `refs/remotes/origin/feature`. Returns a fresh snapshot.
+   * `refs/heads/main` or `refs/remotes/origin/feature`. A same-name local
+   * branch is fast-forwarded when the remote is ahead, or soft-reset to it
+   * after confirmation when the local branch has moved ahead or diverged.
+   * Pass `confirmed` only after the prompt returned by `confirmation-required`
+   * has been approved by the user. Returns a fresh snapshot.
    */
-  checkoutBranch: (root: string, fullName: string) => Promise<CheckoutBranchResult>
+  checkoutBranch: (
+    root: string,
+    fullName: string,
+    confirmed?: boolean
+  ) => Promise<CheckoutBranchResult>
   /**
    * Files changed by one commit, relative to its first parent (or the empty
    * tree for a root commit). Read-only.
